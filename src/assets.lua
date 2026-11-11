@@ -60,6 +60,11 @@ function assets.load()
     for i = 1, 3 do table.insert(assets.sfx.bowdraw, assets.synthBowDraw(i)) end
     assets.sfx.bowready = {}
     for i = 1, 2 do table.insert(assets.sfx.bowready, assets.synthBowReady(i)) end
+    -- boss sounds
+    assets.sfx.roar = { assets.synthRoar(1, 1.1), assets.synthRoar(2, 1.1) }
+    assets.sfx.roarShort = { assets.synthRoar(3, 0.45), assets.synthRoar(4, 0.45) }
+    assets.sfx.orb = {}
+    for i = 1, 3 do table.insert(assets.sfx.orb, assets.synthOrb(i)) end
 
     assets.music = {}
     for _, name in ipairs({ "start", "clear", "death" }) do
@@ -283,6 +288,63 @@ function assets.synthBowReady(variant)
         samples[i] = math.tanh(tok * 3) + ting
     end
     return toSource(samples, count, rate, 0.7)
+end
+
+-- SYNTHESIZED: a monster ROAR. A buzzy low "sawtooth" wave (rich in
+-- harmonics, like a throat) plus rough noise, both run through a
+-- low-pass filter so it rumbles instead of hissing. A fast wobble in
+-- volume (tremolo) makes it sound like a growl.
+function assets.synthRoar(variant, duration)
+    local rate = 44100
+    local count = math.floor(rate * duration)
+    local samples, peak = {}, 0
+    local phase, lp1, lp2, noiseLp = 0, 0, 0, 0
+    local base = 62 + variant * 5
+    for i = 0, count - 1 do
+        local t = i / rate
+        local u = t / duration
+        -- swell in, hold, die away
+        local env = math.min(1, t / 0.07) * (1 - u) ^ 1.4
+        -- pitch rises a little, then sags: "rrrAAAWWrr"
+        local freq = base * (1 + 0.35 * math.sin(math.min(1, u * 1.3) * math.pi)) * (1 - 0.2 * u)
+        phase = (phase + freq / rate) % 1
+        local saw = phase * 2 - 1
+        noiseLp = noiseLp + ((love.math.random() * 2 - 1) - noiseLp) * 0.15
+        local growl = 0.65 + 0.35 * math.sin(t * 2 * math.pi * (23 + variant * 2) + math.sin(t * 9) * 2)
+        local raw = (saw * 0.8 + noiseLp * 0.9) * growl
+        -- two filters in a row: smoother, darker sound
+        local cut = 0.05 + 0.06 * math.sin(math.min(1, u * 1.3) * math.pi)
+        lp1 = lp1 + (raw - lp1) * cut
+        lp2 = lp2 + (lp1 - lp2) * cut
+        local v = math.tanh(lp2 * 3) * env
+        samples[i] = v
+        peak = math.max(peak, math.abs(v))
+    end
+    local data = love.sound.newSoundData(count, rate, 16, 1)
+    local gain = 0.6 / math.max(peak, 0.001)
+    for i = 0, count - 1 do data:setSample(i, samples[i] * gain) end
+    return love.audio.newSource(data, "static")
+end
+
+-- SYNTHESIZED: a soft magic "fwoop" when a boss throws orbs.
+-- A sine whose pitch slides down quickly, with a gentle start.
+function assets.synthOrb(variant)
+    local rate = 44100
+    local duration = 0.22
+    local count = math.floor(rate * duration)
+    local data = love.sound.newSoundData(count, rate, 16, 1)
+    local phase = 0
+    local top = 520 + variant * 60
+    for i = 0, count - 1 do
+        local t = i / rate
+        local u = t / duration
+        local freq = top * (1 - 0.65 * u ^ 0.6)
+        phase = phase + freq / rate * 2 * math.pi
+        local env = math.min(1, t / 0.012) * (1 - u) ^ 2
+        local v = (math.sin(phase) + 0.3 * math.sin(phase * 1.5)) * env
+        data:setSample(i, v * 0.32)
+    end
+    return love.audio.newSource(data, "static")
 end
 
 -- Play a random sound from a group with a slightly random pitch.
