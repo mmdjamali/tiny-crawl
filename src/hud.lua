@@ -170,13 +170,54 @@ function Hud:draw(game, w, h)
     love.graphics.setColor(1, 0.95, 0.7)
     love.graphics.print(str, cx + 7, 3 + gy)
 
-    -- floor number, centered
+    -- floor number, centered (red on boss floors)
     local f = "FLOOR " .. game.depth
     local fw = assets.font:getWidth(f)
     love.graphics.setColor(0, 0, 0)
     love.graphics.print(f, math.floor(w / 2 - fw / 2) + 1, 4)
-    love.graphics.setColor(0.85, 0.8, 0.9)
+    if game.room.boss then love.graphics.setColor(1, 0.45, 0.4) else love.graphics.setColor(0.85, 0.8, 0.9) end
     love.graphics.print(f, math.floor(w / 2 - fw / 2), 3)
+    love.graphics.setColor(1, 1, 1)
+
+    self:drawBossBar(game, w, h)
+end
+
+-- Boss health bar along the bottom. The red part drops at once; a
+-- white part trails behind it, so you can SEE how much a hit took.
+function Hud:drawBossBar(game, w, h)
+    local b = game.boss
+    if not b or not b.barT then return end
+    local t = util.ease.outCubic(util.clamp(b.barT / 0.5, 0, 1))
+    if b.dead then t = 1 - util.clamp((b.goneT or 0) / 0.4, 0, 1) end
+    if t <= 0 then return end
+    local bw, bh = 150, 3
+    local x = math.floor(w / 2 - bw / 2)
+    local y = math.floor(h - 6 + (1 - t) * 20)
+
+    local name = b.def.name .. "  " .. b.def.title
+    local nw = assets.font:getWidth(name)
+    love.graphics.setFont(assets.font)
+    love.graphics.setColor(0, 0, 0, t)
+    love.graphics.print(name, math.floor(w / 2 - nw / 2) + 1, y - 9)
+    love.graphics.setColor(1, 0.85, 0.6, t)
+    love.graphics.print(name, math.floor(w / 2 - nw / 2), y - 10)
+
+    love.graphics.setColor(0.08, 0.05, 0.1, 0.9 * t)
+    love.graphics.rectangle("fill", x - 1, y - 1, bw + 2, bh + 2)
+    love.graphics.setColor(0.25, 0.12, 0.15, t)
+    love.graphics.rectangle("fill", x, y, bw, bh)
+    local trail = math.floor(bw * util.clamp(b.shownHp / b.maxHp, 0, 1) + 0.5)
+    local fill = math.floor(bw * util.clamp(b.hp / b.maxHp, 0, 1) + 0.5)
+    love.graphics.setColor(1, 0.95, 0.85, t)
+    love.graphics.rectangle("fill", x, y, trail, bh)
+    local pulse = b.rage and (0.5 + 0.5 * math.sin(love.timer.getTime() * 10)) or 0
+    love.graphics.setColor(0.85 + 0.15 * pulse, 0.15 + 0.15 * pulse, 0.2, t)
+    love.graphics.rectangle("fill", x, y, fill, bh)
+    love.graphics.setColor(1, 0.5, 0.5, 0.6 * t)
+    love.graphics.rectangle("fill", x, y, fill, 1)     -- highlight on top
+    -- a notch at half health: that's where it gets angry
+    love.graphics.setColor(0.08, 0.05, 0.1, t)
+    love.graphics.rectangle("fill", x + math.floor(bw / 2), y, 1, bh)
     love.graphics.setColor(1, 1, 1)
 end
 
