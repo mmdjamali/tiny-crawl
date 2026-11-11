@@ -11,6 +11,8 @@ local items = require("src.items")
 local arrows = require("src.arrows")
 local Hud = require("src.hud")
 local touch = require("src.touch")
+local Boss = require("src.boss")
+local shots = require("src.shots")
 
 local game = {}
 
@@ -18,6 +20,10 @@ game.W, game.H = 320, 180                  -- virtual resolution
 game.OX, game.OY = 16, 18                  -- where the room is drawn on screen
 local AMBIENT = { 0.42, 0.37, 0.5 }        -- how dark the dungeon is
 local IRIS_TIME = 0.45
+local BOSS_EVERY = 5                       -- a boss guards every 5th floor
+local BANNER_TIME = 2.6
+
+function game.isBossFloor(depth) return depth % BOSS_EVERY == 0 end
 
 function game.load()
     game.lightCanvas = love.graphics.newCanvas(game.W, game.H)
@@ -50,7 +56,11 @@ end
 
 function game.enterRoom()
     fx.reset()
-    game.room = Room.new(game.depth)
+    game.room = Room.new(game.depth, { boss = game.isBossFloor(game.depth) })
+    game.room.nextIsBoss = game.isBossFloor(game.depth + 1)
+    game.boss = nil
+    game.banner = nil
+    game.shots = {}
     game.enemies = {}
     game.pickups = {}
     game.chests = {}
@@ -67,6 +77,7 @@ end
 
 function game.spawnEnemies()
     game.spawned = true
+    if game.room.boss then return game.spawnBoss() end
     local count = math.min(2 + game.depth, 10)
     for i = 1, count do
         local x, y = game.room:randomFloor(game.player.x, game.player.y, 70)
@@ -74,6 +85,35 @@ function game.spawnEnemies()
         e.spawnT = -i * 0.08     -- stagger them so they pop in one by one
         table.insert(game.enemies, e)
     end
+end
+
+-- The boss drops in at the middle of the room.
+function game.spawnBoss()
+    local kind, loop = Boss.forDepth(game.depth)
+    game.boss = Boss.new(kind, Room.W * 8, 4 * 16 + 12, loop)
+    table.insert(game.enemies, game.boss)
+end
+
+-- Called when the boss hits the floor: show its name.
+function game.onBossLanded(boss)
+    game.banner = { t = 0, name = boss.def.name, title = boss.def.title }
+    boss.barT = 0
+end
+
+function game:onBossKilled(b)
+    -- its minions vanish with it
+    for _, e in ipairs(game.enemies) do
+        if e.minion and not e.dead and not e.dyingT then e:hurt(99, 0, -1, game) end
+    end
+    local loot = 18 + love.math.random(0, 6)
+    for _ = 1, loot do
+        local c = items.pickup("coin", b.x, b.y - 4)
+        c.vx, c.vy, c.vz = c.vx * 1.6, c.vy * 1.6, c.vz * 1.3
+        table.insert(game.pickups, c)
+    end
+    for _ = 1, 2 do table.insert(game.pickups, items.pickup("potion", b.x, b.y - 4)) end
+    for _ = 1, 6 do table.insert(game.arrows, arrows.loose(b.x, b.y - 6)) end
+    game.banner = { t = 0, name = "VICTORY", title = b.def.name .. " is defeated", win = true }
 end
 
 -- Gently push overlapping monsters apart so they don't stack up.
@@ -89,8 +129,11 @@ function game.separateEnemies(dt)
                 local nx, ny = util.norm(dx, dy)
                 if d == 0 then nx, ny = 1, 0 end
                 local push = (minD - d) * 0.5 * math.min(1, dt * 12)
-                game.room:move(a, -nx * push, -ny * push)
-                game.room:move(b, nx * push, ny * push)
+                -- bosses are heavy: the small ones get shoved, not the boss
+                local wa, wb = a.heavy and 0 or 1, b.heavy and 0 or 1
+                if a.heavy and b.heavy then wa, wb = 1, 1 end
+                game.room:move(a, -nx * push * wa * (2 - wb), -ny * push * wa * (2 - wb))
+                game.room:move(b, nx * push * wb * (2 - wa), ny * push * wb * (2 - wa))
             end
         end
     end
@@ -196,7 +239,17 @@ function game.update(dt)
     for _, it in ipairs(game.pickups) do it:update(dt, game) end
     for _, c in ipairs(game.chests) do c:update(dt, game) end
     for _, a in ipairs(game.arrows) do a:update(dt, game) end
+    for _, s in ipairs(game.shots) do s:update(dt, game) end
     removeDead(game.enemies)
+    removeDead(game.shots)
+    if game.boss then
+        if game.boss.barT then game.boss.barT = game.boss.barT + dt end
+        if game.boss.dead then game.boss.goneT = (game.boss.goneT or 0) + dt end
+    end
+    if game.banner then
+        game.banner.t = game.banner.t + dt
+        if game.banner.t > BANNER_TIME then game.banner = nil end
+    end
     removeDead(game.pickups)
     removeDead(game.arrows)
     fx.update(dt)
@@ -281,6 +334,7 @@ local function drawWorld()
 
     room:drawTiles()
     fx.drawFloor()
+    if game.boss and not game.boss.dead then game.boss:drawFloor() end
 
     -- Y-SORT: things lower on screen are drawn later (in front).
     local list = {}
@@ -290,6 +344,7 @@ local function drawWorld()
     for _, it in ipairs(game.pickups) do it:collectDrawables(list) end
     for _, c in ipairs(game.chests) do c:collectDrawables(list) end
     for _, a in ipairs(game.arrows) do a:collectDrawables(list) end
+    for _, s in ipairs(game.shots) do s:collectDrawables(list) end
     table.sort(list, function(a, b) return a.y < b.y end)
     for _, d in ipairs(list) do d.draw() end
 
@@ -312,6 +367,8 @@ local function drawWorld()
         end
     end
     arrows.lights(game.arrows, lights)
+    shots.lights(game.shots, lights)
+    if game.boss and not game.boss.dead then game.boss:lights(lights) end
     drawLighting(lights)
 end
 
@@ -364,6 +421,48 @@ local function drawTitle()
     centerText(controls[2], 161, assets.font, { 0.6, 0.55, 0.7 })
 end
 
+-- Boss name card: black bars slide in like a movie, the name slams in.
+local function drawBanner()
+    local b = game.banner
+    if not b then return end
+    local inT = util.clamp(b.t / 0.35, 0, 1)
+    local outT = util.clamp((b.t - (BANNER_TIME - 0.4)) / 0.4, 0, 1)
+    local bars = util.ease.outCubic(inT) * (1 - util.ease.inQuad(outT))
+    local barH = math.floor(16 * bars + 0.5)
+    love.graphics.setColor(0.02, 0.01, 0.03, 0.9)
+    love.graphics.rectangle("fill", 0, 0, game.W, barH)
+    love.graphics.rectangle("fill", 0, game.H - barH, game.W, barH)
+
+    local alpha = 1 - outT
+    local font = assets.bigFont
+    -- a dark strip behind the text so it reads over any room
+    local stripH = math.floor(36 * util.ease.outCubic(util.clamp((b.t - 0.1) / 0.3, 0, 1)) * (1 - outT) + 0.5)
+    love.graphics.setColor(0.02, 0.01, 0.03, 0.65)
+    love.graphics.rectangle("fill", 0, 112 - math.floor(stripH / 2), game.W, stripH)
+    -- the name drops in from above and bounces (outBack)
+    local nameT = util.ease.outBack(util.clamp((b.t - 0.15) / 0.4, 0, 1))
+    local ny = math.floor(-20 + (98 + 20) * nameT + 0.5)
+    local color = b.win and { 1, 0.9, 0.45, alpha } or { 1, 0.4, 0.35, alpha }
+    local x = math.floor(game.W / 2 - font:getWidth(b.name) / 2)
+    love.graphics.setFont(font)
+    love.graphics.setColor(0.08, 0.05, 0.1, alpha)
+    love.graphics.print(b.name, x + 1, ny + 1)
+    love.graphics.setColor(color)
+    love.graphics.print(b.name, x, ny)
+    -- the title slides in from the side a moment later
+    local titleT = util.ease.outCubic(util.clamp((b.t - 0.4) / 0.4, 0, 1))
+    if titleT > 0 then
+        local tf = assets.font
+        local tx = math.floor(game.W / 2 - tf:getWidth(b.title) / 2 + (1 - titleT) * 60)
+        love.graphics.setFont(tf)
+        love.graphics.setColor(0.08, 0.05, 0.1, alpha * titleT)
+        love.graphics.print(b.title, tx + 1, ny + 21)
+        love.graphics.setColor(0.9, 0.85, 0.8, alpha * titleT)
+        love.graphics.print(b.title, tx, ny + 20)
+    end
+    love.graphics.setColor(1, 1, 1)
+end
+
 local function drawIris()
     local iris = game.iris
     if not iris then return end
@@ -410,6 +509,7 @@ function game.draw()
 
     drawIris()
     game.hud:draw(game, game.W, game.H)
+    drawBanner()
 
     if game.cleared and game.room.doorAnim >= 1 and not game.iris then
         -- bouncing arrow over the open door
