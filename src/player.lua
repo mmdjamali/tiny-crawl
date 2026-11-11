@@ -5,6 +5,7 @@ local util = require("src.util")
 local fx = require("src.fx")
 local input = require("src.input")
 local arrows = require("src.arrows")
+local shots = require("src.shots")
 
 local T = assets.T
 local Player = {}
@@ -271,6 +272,7 @@ function Player:checkHits(game)
             end
         end
     end
+    if game.shots then shots.slash(game.shots, inArc) end
     for _, p in ipairs(game.room.props) do
         if not self.hitList[p] and inArc(p.x, p.y - 6, 6) then
             self.hitList[p] = true
