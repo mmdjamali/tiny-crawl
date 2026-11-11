@@ -56,6 +56,10 @@ function assets.load()
     for i = 1, 3 do table.insert(assets.sfx.bowshoot, assets.synthBowShot(i)) end
     assets.sfx.bowpower = {}
     for i = 1, 2 do table.insert(assets.sfx.bowpower, assets.synthBowPower(i)) end
+    assets.sfx.bowdraw = {}
+    for i = 1, 3 do table.insert(assets.sfx.bowdraw, assets.synthBowDraw(i)) end
+    assets.sfx.bowready = {}
+    for i = 1, 2 do table.insert(assets.sfx.bowready, assets.synthBowReady(i)) end
 
     assets.music = {}
     for _, name in ipairs({ "start", "clear", "death" }) do
@@ -177,6 +181,108 @@ function assets.synthBowPower(variant)
         data:setSample(i, samples[i] * gain * fade)
     end
     return love.audio.newSource(data, "static")
+end
+
+-- RESONATOR: the building block of "wooden" sounds. Hit it with a tiny
+-- impulse and it rings at one frequency, like tapping a piece of wood.
+-- `decay` close to 1 = rings long, smaller = dull "tok".
+local function resonator(freq, decay, rate)
+    local r = { y1 = 0, y2 = 0 }
+    function r:set(f)
+        self.a1 = 2 * decay * math.cos(2 * math.pi * f / rate)
+        self.a2 = -decay * decay
+    end
+    r:set(freq)
+    function r:step(x)
+        local y = self.a1 * self.y1 + self.a2 * self.y2 + x
+        self.y2, self.y1 = self.y1, y
+        return y
+    end
+    return r
+end
+
+-- Turn a table of samples into a sound: normalize to `level` and
+-- fade the last few ms so it never ends with a click.
+local function toSource(samples, count, rate, level)
+    local peak = 0
+    for i = 0, count - 1 do peak = math.max(peak, math.abs(samples[i])) end
+    local data = love.sound.newSoundData(count, rate, 16, 1)
+    local gain = level / math.max(peak, 1e-6)
+    local fadeStart = count - math.floor(rate * 0.015)
+    for i = 0, count - 1 do
+        local fade = i > fadeStart and (count - i) / (count - fadeStart) or 1
+        data:setSample(i, samples[i] * gain * fade)
+    end
+    return love.audio.newSource(data, "static")
+end
+
+-- SYNTHESIZED: pulling the bow back. A wooden "cre-e-e-eak" that
+-- tightens as you pull:
+--   creak    wood bending is really thousands of tiny stick-slip
+--            "ticks". We fire random ticks into two wooden resonators;
+--            the ticks get faster and the pitch rises as tension builds
+--   stretch  a faint low groan of the string and limbs under load
+-- Lasts about as long as the draw (~0.45s), then fades while you hold.
+function assets.synthBowDraw(variant)
+    local rate = 44100
+    local pull = 0.45                         -- time to full tension
+    local duration = 0.75
+    local count = math.floor(rate * duration)
+    local samples = {}
+    local bodyA = resonator(480, 0.996, rate) -- the wooden limbs
+    local bodyB = resonator(1250, 0.993, rate)
+    local groan = resonator(170, 0.998, rate)
+    local tone = 1 + (variant - 2) * 0.06     -- each variant a bit different
+    local tick, smooth = 0, 0
+    for i = 0, count - 1 do
+        local t = i / rate
+        local p = math.min(1, t / pull)       -- 0..1 tension
+        bodyA:set((480 + 260 * p) * tone)
+        bodyB:set((1250 + 450 * p) * tone)
+        groan:set((150 + 70 * p) * tone)
+
+        -- stick-slip ticks: ~30/s when loose, ~220/s at full tension,
+        -- with random spacing and strength (that's what makes it "wood")
+        local tickRate = 30 + 190 * p * p
+        if love.math.random() < tickRate / rate then
+            tick = (0.4 + 0.6 * love.math.random()) * (love.math.random() < 0.5 and -1 or 1)
+        else
+            tick = tick * 0.6                 -- each tick is a tiny spike
+        end
+        local creak = bodyA:step(tick) * 0.004 + bodyB:step(tick) * 0.0025
+
+        -- stretch: smoothed noise ringing a low resonator
+        smooth = smooth + (love.math.random() * 2 - 1 - smooth) * 0.05
+        local stretch = groan:step(smooth * 0.0015) * (0.3 + 0.7 * p)
+
+        -- envelope: swell in, get louder with tension, fade while holding
+        local env = math.min(1, t / 0.03) * (0.35 + 0.65 * p)
+        if t > pull then env = env * math.exp(-(t - pull) * 7) end
+        samples[i] = math.tanh((creak + stretch * 0.6) * 2) * env
+    end
+    return toSource(samples, count, rate, 0.6)
+end
+
+-- SYNTHESIZED: the bow reaching full draw. A solid wooden "tok"
+-- (like a latch clicking into place) plus a faint taut-string "ting".
+function assets.synthBowReady(variant)
+    local rate = 44100
+    local count = math.floor(rate * 0.25)
+    local samples = {}
+    local lo = resonator(820 + variant * 40, 0.990, rate)
+    local hi = resonator(2300 + variant * 90, 0.982, rate)
+    local lo2 = resonator(640 + variant * 30, 0.988, rate)
+    for i = 0, count - 1 do
+        local t = i / rate
+        -- two quick ticks 25ms apart: "t-tok", the second one heavier
+        local x = 0
+        if i == 0 then x = 0.5 end
+        if i == math.floor(rate * 0.025) then x = 1 end
+        local tok = lo:step(x) * 0.06 + hi:step(x) * 0.03 + lo2:step(x * (t > 0.02 and 1 or 0)) * 0.05
+        local ting = math.sin(t * 1568 * 2 * math.pi) * math.exp(-t * 14) * math.min(1, t / 0.005) * 0.12
+        samples[i] = math.tanh(tok * 3) + ting
+    end
+    return toSource(samples, count, rate, 0.7)
 end
 
 -- Play a random sound from a group with a slightly random pitch.

@@ -202,9 +202,9 @@ function Player:updateBow(dt, game)
     end
 
     self.charge = math.min(1, self.charge + dt / DRAW_TIME)
-    -- the string creaks only if you're really drawing (not on quick taps)
-    if not self.creak and self.charge > 0.2 then
-        self.creak = assets.play("bowdraw", 0.25, 0.1) or true
+    -- the bow creaks only if you're really drawing (not on quick taps)
+    if not self.creak and self.charge > 0.18 then
+        self.creak = assets.play("bowdraw", 0.45, 0.04) or true
     end
     if self.charge >= 1 and not self.fullFlashDone then
         -- FULL DRAW: a ping of light tells you it's ready
@@ -213,7 +213,7 @@ function Player:updateBow(dt, game)
         fx.ring(cx + self.aimX * 6, cy + self.aimY * 6, 10, 0.25, { 1, 0.95, 0.6 })
         fx.burst(cx + self.aimX * 6, self.y, { z = 6, count = 5, speed = 25, up = 25, life = 0.3,
             colors = { { 1, 1, 0.7 } }, size = 1 })
-        assets.play("select", 0.35, 0)
+        assets.play("bowready", 0.5, 0.03)
     end
 
     if not input.isDown("attack") then
