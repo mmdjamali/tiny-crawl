@@ -117,7 +117,8 @@ function Arrow:update(dt, game)
             self.x, self.y = nx, ny
 
             for _, e in ipairs(game.enemies) do
-                if not self.hitList[e] and e:canBeHit() and util.dist(self.x, self.y, e.x, e.y) < e.hw + 3 then
+                if not self.hitList[e] and e:canBeHit() and (util.dist(self.x, self.y, e.x, e.y) < e.hw + 3
+                    or (e.tall and util.dist(self.x, self.y, e.x, e.y - 12 - e.z) < e.hw + 3)) then
                     self.hitList[e] = true
                     local dx, dy = util.norm(self.vx, self.vy)
                     e:hurt(self.damage, dx, dy, game)
