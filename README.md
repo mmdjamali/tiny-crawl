@@ -1,0 +1,44 @@
+# Tiny Crawl
+
+A tiny top-down dungeon crawler made with [LÖVE](https://love2d.org) 11.5.
+Clear each room, open the chest, and take the door down to the next floor.
+
+Run it with `love .` from this folder.
+
+| Action | Keyboard | Keyboard + mouse | Gamepad |
+|---|---|---|---|
+| Move | WASD / arrows | WASD | left stick / d-pad |
+| Aim | walk direction | mouse cursor | right stick (or walk direction) |
+| Attack | J / X / Space | left click | X / RB / RT |
+| Dash (dodges damage) | K / C / Left Shift | right click | A / B / LB / LT |
+| Swap sword / bow | Q / Tab | mouse wheel or Q | Y |
+| Pause | Esc / P | Esc / P | Start / Back |
+| Fullscreen | F11 | F11 | |
+
+**Bow:** hold attack to draw, release to shoot. A full draw (it sparkles) fires a
+2-damage arrow that pierces through enemies. Arrows stick in walls and can be picked
+back up. Any left in a room are gathered automatically when you leave. Chests and
+barrels drop more.
+
+The game switches between these automatically, based on what you last touched.
+On-screen prompts change to match, and the controller rumbles on hits.
+
+## Code map
+- `main.lua`: pixel-perfect scaling (draws at 320x180, scales up by a whole number)
+- `src/game.lua`: game states, room flow, y-sorting, lighting, iris transition
+- `src/player.lua`: movement, sword swing, dash, waddle/squash animation
+- `src/enemies.lua`: monster types (slime, bat, spider, ghost) and their behaviors
+- `src/arrows.lua`: arrows: flight, sticking in walls, pickup, pixel drawing
+- `src/items.lua`: coins, potions, chests
+- `src/room.lua`: room building, collision, door, torches, breakable props
+- `src/fx.lua`: particles, screen shake, hit-stop, afterimages, floor stains
+- `src/input.lua`: keyboard, mouse and gamepad, aim modes, rumble
+- `src/hud.lua`: hearts, gold, floor counter
+- `src/util.lua`: math helpers, easing, springs
+
+Art and sounds: [Kenney](https://kenney.nl) (CC0). The bow, arrows, hearts, coins, torches
+and all effects are drawn in code.
+
+## Building
+
+`python3 tools/build_mac.py` creates `build/TinyCrawl-macOS.zip`, a macOS app (unsigned: right-click, then Open the first time).

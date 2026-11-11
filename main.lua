@@ -1,0 +1,96 @@
+-- main.lua: LÖVE calls these love.* functions for us.
+--   love.load   -> once at start
+--   love.update -> every frame (logic)
+--   love.draw   -> every frame (drawing)
+--
+-- PIXEL-PERFECT TRICK: the whole game is drawn onto a tiny 320x180
+-- canvas, then that canvas is scaled up by a whole number (4x on a
+-- 1280x720 window). Every pixel stays sharp and the same size.
+
+-- Pixel art must not be blurred when scaled. This must come first.
+love.graphics.setDefaultFilter("nearest", "nearest")
+
+local assets = require("src.assets")
+local input = require("src.input")
+local game = require("src.game")
+
+local canvas
+local scale, offsetX, offsetY = 1, 0, 0
+
+local function updateScale()
+    local ww, wh = love.graphics.getDimensions()
+    -- biggest whole-number scale that fits the window
+    scale = math.max(1, math.floor(math.min(ww / game.W, wh / game.H)))
+    offsetX = math.floor((ww - game.W * scale) / 2)
+    offsetY = math.floor((wh - game.H * scale) / 2)
+    input.view.scale, input.view.x, input.view.y = scale, offsetX, offsetY
+end
+
+function love.load()
+    love.mouse.setVisible(false)
+    assets.load()
+    canvas = love.graphics.newCanvas(game.W, game.H)
+    game.load()
+    updateScale()
+end
+
+function love.resize()
+    updateScale()
+end
+
+function love.update(dt)
+    -- If the game hiccups (window drag, etc.), don't let one giant step
+    -- launch everything through walls.
+    dt = math.min(dt, 1 / 30)
+    game.update(dt)
+    input.endFrame()
+end
+
+function love.draw()
+    -- 1) draw the game at low resolution ("stencil" is needed for the
+    --    circle transition)
+    love.graphics.setCanvas({ canvas, stencil = true })
+    love.graphics.clear()
+    game.draw()
+    love.graphics.setCanvas()
+
+    -- 2) scale it up onto the real window, centered with black bars
+    love.graphics.clear(0, 0, 0)
+    love.graphics.setColor(1, 1, 1)
+    love.graphics.draw(canvas, offsetX, offsetY, 0, scale, scale)
+end
+
+function love.keypressed(key)
+    if key == "f11" then
+        love.window.setFullscreen(not love.window.getFullscreen())
+        updateScale()
+        return
+    end
+    if key == "escape" and game.state == "title" then love.event.quit() end
+    input.keypressed(key)
+end
+
+function love.gamepadpressed(_, button)
+    input.gamepadpressed(button)
+end
+
+function love.gamepadaxis(_, axis, value)
+    input.gamepadaxis(axis, value)
+end
+
+function love.mousepressed(_, _, button)
+    input.mousepressed(button)
+end
+
+function love.wheelmoved(_, dy)
+    input.wheelmoved(dy)
+end
+
+function love.mousemoved(_, _, dx, dy)
+    input.mousemoved(dx, dy)
+end
+
+-- Pause automatically if the controller is unplugged mid-game.
+function love.joystickremoved()
+    game.onControllerLost()
+end

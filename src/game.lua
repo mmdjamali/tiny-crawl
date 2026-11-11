@@ -1,0 +1,437 @@
+-- game.lua: ties everything together — the current room, the hero,
+-- monsters, items, the screens (title / playing / dead) and drawing.
+local assets = require("src.assets")
+local util = require("src.util")
+local fx = require("src.fx")
+local input = require("src.input")
+local Room = require("src.room")
+local Player = require("src.player")
+local Enemy = require("src.enemies")
+local items = require("src.items")
+local arrows = require("src.arrows")
+local Hud = require("src.hud")
+
+local game = {}
+
+game.W, game.H = 320, 180                  -- virtual resolution
+game.OX, game.OY = 16, 18                  -- where the room is drawn on screen
+local AMBIENT = { 0.42, 0.37, 0.5 }        -- how dark the dungeon is
+local IRIS_TIME = 0.45
+
+function game.load()
+    game.lightCanvas = love.graphics.newCanvas(game.W, game.H)
+    game.state = "title"
+    game.time = 0
+    game.newRun()
+    game.room.props = {}   -- keep the title screen clean
+end
+
+function game.newRun()
+    fx.reset()
+    input.buffer = {}
+    game.depth = 1
+    game.gold = 0
+    game.deathPlayed = false
+    game.hud = Hud.new()
+    game.player = Player.new(Room.DOOR_X * 16 + 8, (Room.H - 2) * 16 + 10)
+    game.enterRoom()
+end
+
+-- Which monsters can appear on each floor. Deeper = more and nastier.
+local function pickEnemy(depth)
+    local pool = { "slime", "slime", "bat" }
+    if depth >= 2 then table.insert(pool, "spider") end
+    if depth >= 3 then table.insert(pool, "bat") end
+    if depth >= 4 then table.insert(pool, "ghost") end
+    if depth >= 5 then table.insert(pool, "spider") end
+    return util.choose(pool)
+end
+
+function game.enterRoom()
+    fx.reset()
+    game.room = Room.new(game.depth)
+    game.enemies = {}
+    game.pickups = {}
+    game.chests = {}
+    game.arrows = {}
+    game.cleared = false
+    game.clearTimer = 0
+    game.spawnTimer = 0.5        -- short calm before monsters appear
+    game.spawned = false
+    local p = game.player
+    p.x, p.y = Room.DOOR_X * 16 + 8, (Room.H - 2) * 16 + 10
+    p.vx, p.vy = 0, -40
+    p.aimX, p.aimY = 0, -1
+end
+
+function game.spawnEnemies()
+    game.spawned = true
+    local count = math.min(2 + game.depth, 10)
+    for i = 1, count do
+        local x, y = game.room:randomFloor(game.player.x, game.player.y, 70)
+        local e = Enemy.new(pickEnemy(game.depth), x, y)
+        e.spawnT = -i * 0.08     -- stagger them so they pop in one by one
+        table.insert(game.enemies, e)
+    end
+end
+
+-- Gently push overlapping monsters apart so they don't stack up.
+function game.separateEnemies(dt)
+    local list = game.enemies
+    for i = 1, #list do
+        for j = i + 1, #list do
+            local a, b = list[i], list[j]
+            local dx, dy = b.x - a.x, b.y - a.y
+            local d = util.len(dx, dy)
+            local minD = a.hw + b.hw + 2
+            if d < minD and a:spawned() and b:spawned() then
+                local nx, ny = util.norm(dx, dy)
+                if d == 0 then nx, ny = 1, 0 end
+                local push = (minD - d) * 0.5 * math.min(1, dt * 12)
+                game.room:move(a, -nx * push, -ny * push)
+                game.room:move(b, nx * push, ny * push)
+            end
+        end
+    end
+end
+
+-- Called by enemies/props so drops happen in one place.
+function game:onEnemyKilled(e, x, y)
+    for _ = 1, e.def.gold + love.math.random(0, 1) do
+        table.insert(game.pickups, items.pickup("coin", e.x, e.y - 2))
+    end
+    local potionChance = game.player.hp <= 2 and 0.2 or 0.05
+    if love.math.random() < potionChance then
+        table.insert(game.pickups, items.pickup("potion", e.x, e.y - 2))
+    end
+end
+
+function game:onPropBroken(p)
+    if love.math.random() < 0.35 then
+        for _ = 1, love.math.random(1, 2) do table.insert(game.arrows, arrows.loose(p.x, p.y - 4)) end
+    end
+    if love.math.random() < 0.6 then
+        for _ = 1, love.math.random(1, 3) do
+            table.insert(game.pickups, items.pickup("coin", p.x, p.y - 4))
+        end
+    end
+    if love.math.random() < 0.1 then
+        table.insert(game.pickups, items.pickup("potion", p.x, p.y - 4))
+    end
+end
+
+local function removeDead(list)
+    for i = #list, 1, -1 do
+        if list[i].dead then table.remove(list, i) end
+    end
+end
+
+function game.update(dt)
+    game.time = game.time + dt
+    input.update(dt)
+
+    if game.state == "title" then
+        game.room:update(dt)
+        fx.update(dt)
+        if input.consume("start") then
+            assets.play("select", 0.6)
+            assets.jingle("start", 0.5)
+            game.newRun()
+            game.state = "play"
+            game.iris = { phase = "in", t = 0 }
+        end
+        return
+    end
+
+    -- pause / unpause (Esc, P, or START on a controller)
+    if input.consume("pause") then
+        if game.state == "play" then
+            game.state = "paused"
+            assets.play("select", 0.4)
+        elseif game.state == "paused" then
+            game.state = "play"
+            assets.play("select", 0.4)
+        end
+    end
+    if game.state == "paused" then return end
+
+    if game.state == "dead" and input.consume("start") then
+        assets.play("select", 0.6)
+        game.newRun()
+        game.state = "play"
+        game.iris = { phase = "in", t = 0 }
+        return
+    end
+
+    -- HIT-STOP: freeze gameplay for a few frames after big hits
+    if fx.hitstop > 0 then
+        fx.hitstop = fx.hitstop - dt
+        return
+    end
+
+    -- iris (circle) transition between rooms
+    if game.iris then
+        game.iris.t = game.iris.t + dt
+        if game.iris.t >= IRIS_TIME then
+            if game.iris.phase == "out" then
+                game.depth = game.depth + 1
+                game.enterRoom()
+                game.iris = { phase = "in", t = 0 }
+            else
+                game.iris = nil
+            end
+        end
+        if game.iris and game.iris.phase == "out" then
+            fx.update(dt)
+            return
+        end
+    end
+
+    local p = game.player
+    p:update(dt, game)
+    game.room:update(dt)
+    for _, e in ipairs(game.enemies) do e:update(dt, game) end
+    game.separateEnemies(dt)
+    for _, it in ipairs(game.pickups) do it:update(dt, game) end
+    for _, c in ipairs(game.chests) do c:update(dt, game) end
+    for _, a in ipairs(game.arrows) do a:update(dt, game) end
+    removeDead(game.enemies)
+    removeDead(game.pickups)
+    removeDead(game.arrows)
+    fx.update(dt)
+    game.hud:update(dt, game)
+
+    if not game.spawned then
+        game.spawnTimer = game.spawnTimer - dt
+        if game.spawnTimer <= 0 then game.spawnEnemies() end
+    elseif not game.cleared and #game.enemies == 0 then
+        game.cleared = true
+        game.clearTimer = 0
+        assets.jingle("clear", 0.45)
+    end
+
+    if game.cleared then
+        game.clearTimer = game.clearTimer + dt
+        if game.clearTimer > 0.6 and not game.room.doorOpen then
+            game.room:openDoor()
+            table.insert(game.chests, items.chest(Room.W * 8, Room.H * 8 + 4))
+        end
+        -- walk through the open door to go deeper
+        if game.room.doorAnim >= 1 and p.y < 30 and math.abs(p.x - (Room.DOOR_X * 16 + 8)) < 8 and not game.iris then
+            game.iris = { phase = "out", t = 0 }
+            assets.play("door", 0.4, 0.2)
+            -- leaving the room: you automatically gather your arrows
+            local n = 0
+            for _, a in ipairs(game.arrows) do
+                if a.state ~= "flying" then n = n + 1 end
+            end
+            if n > 0 then
+                p.arrows = p.arrows + n
+                fx.text(p.x, p.y - 22, "+" .. n .. " ARROWS", { 0.85, 0.75, 0.6 })
+            end
+        end
+    end
+
+    if p.dead and game.state == "play" then
+        if p.deathT > 0.01 and not game.deathPlayed then
+            game.deathPlayed = true
+            assets.jingle("death", 0.5)
+        end
+        if p.deathT > 1.2 then game.state = "dead" end
+    end
+end
+
+function game.onControllerLost()
+    if game.state == "play" then game.state = "paused" end
+end
+
+------------------------------------------------------------------------
+-- DRAWING
+------------------------------------------------------------------------
+
+-- Lighting: start from a dark "ambient" image, add glowing circles where
+-- the lights are, then MULTIPLY the scene by it. Dark areas get darker,
+-- lit areas keep their color.
+local function drawLighting(lights)
+    love.graphics.push("all")
+    love.graphics.setCanvas(game.lightCanvas)
+    love.graphics.clear(AMBIENT[1], AMBIENT[2], AMBIENT[3], 1)
+    love.graphics.setBlendMode("add")
+    local gw = assets.glow:getWidth()
+    for _, l in ipairs(lights) do
+        local s = l.r * 2 / gw
+        love.graphics.setColor(l.color[1] * l.power, l.color[2] * l.power, l.color[3] * l.power, 1)
+        love.graphics.draw(assets.glow, game.OX + l.x - l.r, game.OY + l.y - l.r, 0, s, s)
+    end
+    love.graphics.pop()
+
+    love.graphics.push("all")
+    love.graphics.origin()
+    love.graphics.setBlendMode("multiply", "premultiplied")
+    love.graphics.draw(game.lightCanvas, 0, 0)
+    love.graphics.pop()
+end
+
+local function drawWorld()
+    local room = game.room
+    love.graphics.push()
+    -- round the shake so pixels stay on the grid
+    love.graphics.translate(game.OX + math.floor(fx.shakeX + 0.5), game.OY + math.floor(fx.shakeY + 0.5))
+
+    room:drawTiles()
+    fx.drawFloor()
+
+    -- Y-SORT: things lower on screen are drawn later (in front).
+    local list = {}
+    room:collectDrawables(list)
+    if game.state ~= "title" then game.player:collectDrawables(list) end
+    for _, e in ipairs(game.enemies) do e:collectDrawables(list) end
+    for _, it in ipairs(game.pickups) do it:collectDrawables(list) end
+    for _, c in ipairs(game.chests) do c:collectDrawables(list) end
+    for _, a in ipairs(game.arrows) do a:collectDrawables(list) end
+    table.sort(list, function(a, b) return a.y < b.y end)
+    for _, d in ipairs(list) do d.draw() end
+
+    fx.drawTop()
+    love.graphics.pop()
+
+    -- lights
+    local lights = room:lights()
+    if game.state ~= "title" then
+        local pl = game.player:light()
+        pl.r = pl.r + love.math.noise(game.time * 3) * 6
+        table.insert(lights, pl)
+    end
+    for _, it in ipairs(game.pickups) do
+        if it.kind == "potion" then table.insert(lights, { x = it.x, y = it.y - 6, r = 18, color = { 1, 0.3, 0.35 }, power = 0.6 }) end
+    end
+    for _, e in ipairs(game.enemies) do
+        if e.kind == "ghost" and e:spawned() then
+            table.insert(lights, { x = e.x, y = e.y - 8 - e.z, r = 26, color = { 0.5, 0.6, 1 }, power = 0.5 })
+        end
+    end
+    arrows.lights(game.arrows, lights)
+    drawLighting(lights)
+end
+
+-- Text with a 1px dark drop shadow.
+local function shadowText(str, x, y, font, color)
+    love.graphics.setFont(font)
+    love.graphics.setColor(0.08, 0.05, 0.1)
+    love.graphics.print(str, x + 1, y + 1)
+    love.graphics.setColor(color or { 1, 1, 1 })
+    love.graphics.print(str, x, y)
+    love.graphics.setColor(1, 1, 1)
+end
+
+local function centerText(str, y, font, color)
+    shadowText(str, math.floor(game.W / 2 - font:getWidth(str) / 2), y, font, color)
+end
+
+local function drawTitle()
+    love.graphics.setColor(0.05, 0.03, 0.08, 0.55)
+    love.graphics.rectangle("fill", 0, 0, game.W, game.H)
+    -- each letter bobs on its own wave
+    local title = "TINY CRAWL"
+    local font = assets.bigFont
+    local total = font:getWidth(title)
+    local x = math.floor(game.W / 2 - total / 2)
+    for i = 1, #title do
+        local ch = title:sub(i, i)
+        local y = 50 + math.floor(math.sin(game.time * 3 + i * 0.5) * 3 + 0.5)
+        shadowText(ch, x, y, font, { 1, 0.85, 0.5 })
+        x = x + font:getWidth(ch)
+    end
+    -- hero idling in the middle
+    local s = math.sin(game.time * 3) * 0.04
+    assets.shadow(game.W / 2, 112, 6)
+    assets.draw(assets.T.hero, game.W / 2, 112, 0, 1 + s, 1 - s)
+    if math.floor(game.time * 2) % 2 == 0 then
+        centerText("press " .. input.label("start"), 128, assets.font, { 0.9, 0.9, 1 })
+    end
+    local controls
+    if input.device == "pad" then
+        controls = { "move L-STICK  aim R-STICK  attack X/RT", "dash A/LT   swap weapon Y" }
+    elseif input.mode == "mouse" then
+        controls = { "move WASD   aim MOUSE   attack CLICK", "dash R-CLICK   swap weapon WHEEL/Q" }
+    else
+        controls = { "move WASD   attack J   dash K", "swap weapon Q   (or use the mouse)" }
+    end
+    centerText(controls[1], 150, assets.font, { 0.6, 0.55, 0.7 })
+    centerText(controls[2], 161, assets.font, { 0.6, 0.55, 0.7 })
+end
+
+local function drawIris()
+    local iris = game.iris
+    if not iris then return end
+    local t = util.clamp(iris.t / IRIS_TIME, 0, 1)
+    local maxR = 220
+    local r = iris.phase == "out" and maxR * (1 - util.ease.inQuad(t)) or maxR * util.ease.outCubic(t)
+    local cx = game.OX + game.player.x
+    local cy = game.OY + game.player.y - 6
+    -- stencil: mark the circle, then paint black everywhere else
+    love.graphics.stencil(function() love.graphics.circle("fill", cx, cy, r) end, "replace", 1)
+    love.graphics.setStencilTest("equal", 0)
+    love.graphics.setColor(0.03, 0.02, 0.05)
+    love.graphics.rectangle("fill", 0, 0, game.W, game.H)
+    love.graphics.setStencilTest()
+    love.graphics.setColor(1, 1, 1)
+end
+
+-- A small pixel crosshair that follows the mouse.
+local function drawCursor()
+    if input.mode ~= "mouse" or not love.window.hasMouseFocus() then return end
+    local x, y = math.floor(input.mouseX), math.floor(input.mouseY)
+    local pulse = (game.player.attackT or 1) < 0.1 and 1 or 0   -- kicks out when you swing
+    local g = 2 + pulse
+    for _, c in ipairs({ { 0.1, 0.05, 0.1, 1, 1 }, { 1, 1, 1, 0, 0 } }) do
+        love.graphics.setColor(c[1], c[2], c[3])
+        local o = c[4]   -- first pass draws a dark outline offset by 1px
+        love.graphics.rectangle("fill", x - g - 2 + o, y + o, 2, 1)
+        love.graphics.rectangle("fill", x + g + 1 + o, y + o, 2, 1)
+        love.graphics.rectangle("fill", x + o, y - g - 2 + o, 1, 2)
+        love.graphics.rectangle("fill", x + o, y + g + 1 + o, 1, 2)
+    end
+    love.graphics.setColor(1, 1, 1)
+end
+
+function game.draw()
+    love.graphics.clear(assets.voidColor)
+    drawWorld()
+
+    if game.state == "title" then
+        drawTitle()
+        drawCursor()
+        return
+    end
+
+    drawIris()
+    game.hud:draw(game, game.W, game.H)
+
+    if game.cleared and game.room.doorAnim >= 1 and not game.iris then
+        -- bouncing arrow over the open door
+        local ax = game.OX + Room.DOOR_X * 16 + 8
+        local ay = game.OY + 4 + math.floor(math.abs(math.sin(game.time * 5)) * -3)
+        love.graphics.setColor(1, 0.9, 0.5)
+        love.graphics.polygon("fill", ax - 3, ay, ax + 3, ay, ax, ay - 3)
+        love.graphics.setColor(1, 1, 1)
+    end
+
+    if game.state == "paused" then
+        love.graphics.setColor(0, 0, 0, 0.6)
+        love.graphics.rectangle("fill", 0, 0, game.W, game.H)
+        centerText("PAUSED", 80, assets.bigFont)
+        centerText(input.label("pause"):lower() .. " to resume", 104, assets.font, { 0.7, 0.7, 0.8 })
+    elseif game.state == "dead" then
+        love.graphics.setColor(0.05, 0, 0.03, 0.7)
+        love.graphics.rectangle("fill", 0, 0, game.W, game.H)
+        centerText("YOU FELL", 60, assets.bigFont, { 1, 0.4, 0.4 })
+        centerText("floor " .. game.depth .. "   gold " .. game.gold, 88, assets.font, { 0.9, 0.85, 0.7 })
+        if math.floor(game.time * 2) % 2 == 0 then
+            centerText("press " .. input.label("start") .. " to try again", 120, assets.font)
+        end
+    end
+    drawCursor()
+end
+
+return game
