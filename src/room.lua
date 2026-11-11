@@ -11,9 +11,13 @@ Room.__index = Room   -- lets room:method() calls find functions in Room
 Room.W, Room.H = 18, 10          -- size in tiles
 Room.DOOR_X = 9                  -- door column in the top wall
 
-function Room.new(depth)
+-- opts.boss = true builds a boss arena: an open floor with four
+-- tombstones to hide behind, and red torches.
+function Room.new(depth, opts)
+    opts = opts or {}
     local self = setmetatable({}, Room)
     self.depth = depth
+    self.boss = opts.boss
     self.tiles = {}
     self.solid = {}
     self.props = {}
@@ -62,6 +66,17 @@ function Room.new(depth)
     end
     for _, x in ipairs({ 2, 7, W - 8, W - 3 }) do
         table.insert(self.torches, { x = x * 16 + 8, y = 1 * 16 + 9, seed = love.math.random() * 10 })
+    end
+
+    if self.boss then
+        for _, c in ipairs({ { 4, 4 }, { W - 5, 4 }, { 4, 7 }, { W - 5, 7 } }) do
+            table.insert(self.props, {
+                kind = "tomb", tile = T.tomb, cx = c[1], cy = c[2],
+                x = c[1] * 16 + 8, y = c[2] * 16 + 15, hp = math.huge,
+                flash = 0, squash = util.spring(0, 500, 14), shake = 0,
+            })
+        end
+        return self
     end
 
     -- obstacles: barrels and crates break, tombstones don't
@@ -258,10 +273,13 @@ function Room:lights()
     local list = {}
     for _, t in ipairs(self.torches) do
         local f = love.math.noise(self.time * 4, t.seed)
-        table.insert(list, { x = t.x, y = t.y, r = 52 + f * 8, color = { 1, 0.7, 0.4 }, power = 0.9 })
+        local color = self.boss and { 1, 0.5, 0.35 } or { 1, 0.7, 0.4 }
+        table.insert(list, { x = t.x, y = t.y, r = 52 + f * 8, color = color, power = 0.9 })
     end
     if self.doorAnim > 0 then
-        table.insert(list, { x = Room.DOOR_X * 16 + 8, y = 24, r = 40 * self.doorAnim, color = { 0.6, 0.7, 1 }, power = 0.8 })
+        -- a red glow warns you that a boss waits behind this door
+        local color = self.nextIsBoss and { 1, 0.25, 0.2 } or { 0.6, 0.7, 1 }
+        table.insert(list, { x = Room.DOOR_X * 16 + 8, y = 24, r = 40 * self.doorAnim, color = color, power = 0.8 })
     end
     return list
 end
