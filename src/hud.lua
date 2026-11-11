@@ -180,4 +180,8 @@ function Hud:draw(game, w, h)
     love.graphics.setColor(1, 1, 1)
 end
 
+-- shared with touch.lua
+Hud.drawIcon = drawIcon
+Hud.BOW_ICON = BOW_ICON
+
 return Hud

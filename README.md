@@ -33,6 +33,7 @@ On-screen prompts change to match, and the controller rumbles on hits.
 - `src/items.lua`: coins, potions, chests
 - `src/room.lua`: room building, collision, door, torches, breakable props
 - `src/fx.lua`: particles, screen shake, hit-stop, afterimages, floor stains
+- `src/touch.lua`: on-screen phone controls (joystick, buttons, auto-aim)
 - `src/input.lua`: keyboard, mouse and gamepad, aim modes, rumble
 - `src/hud.lua`: hearts, gold, floor counter
 - `src/crt.lua`: old-TV shader (scanlines, curvature, glow), F2 toggles
@@ -42,5 +43,18 @@ Art and sounds: [Kenney](https://kenney.nl) (CC0). The bow, arrows, hearts, coin
 and all effects are drawn in code.
 
 ## Building
+
+### Phone (touch) controls
+Left half of the screen: a joystick appears under your thumb. Right side: ATTACK
+(tap = auto-aim at the nearest enemy, drag = aim yourself, hold = draw the bow),
+DASH, SWAP and PAUSE. The pause screen has a TV-effect toggle.
+
+### Android
+`python3 tools/build_android.py` makes `build/TinyCrawl.love` (open it with the
+"LÖVE for Android" app for a quick test) and, if Java 17 is available, a real
+`build/TinyCrawl-android.apk` made from LÖVE's official embed APK. See the top of
+the script for the tools it expects in `build/cache`.
+
+### macOS
 
 `python3 tools/build_mac.py` creates `build/TinyCrawl-macOS.zip`, a macOS app (unsigned: right-click, then Open the first time).

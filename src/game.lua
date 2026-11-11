@@ -10,6 +10,7 @@ local Enemy = require("src.enemies")
 local items = require("src.items")
 local arrows = require("src.arrows")
 local Hud = require("src.hud")
+local touch = require("src.touch")
 
 local game = {}
 
@@ -350,7 +351,9 @@ local function drawTitle()
         centerText("press " .. input.label("start"), 128, assets.font, { 0.9, 0.9, 1 })
     end
     local controls
-    if input.device == "pad" then
+    if input.device == "touch" then
+        controls = { "left side: move    right side: attack, dash, swap", "tap ATTACK to auto-aim, drag it to aim yourself" }
+    elseif input.device == "pad" then
         controls = { "move L-STICK  aim R-STICK  attack X/RT", "dash A/LT   swap weapon Y" }
     elseif input.mode == "mouse" then
         controls = { "move WASD   aim MOUSE   attack CLICK", "dash R-CLICK   swap weapon WHEEL/Q" }
@@ -422,7 +425,9 @@ function game.draw()
         love.graphics.rectangle("fill", 0, 0, game.W, game.H)
         centerText("PAUSED", 80, assets.bigFont)
         centerText(input.label("pause"):lower() .. " to resume", 104, assets.font, { 0.7, 0.7, 0.8 })
-        centerText("F2  old TV effect      F11  fullscreen", 150, assets.font, { 0.55, 0.5, 0.65 })
+        if input.device ~= "touch" then
+            centerText("F2  old TV effect      F11  fullscreen", 150, assets.font, { 0.55, 0.5, 0.65 })
+        end
     elseif game.state == "dead" then
         love.graphics.setColor(0.05, 0, 0.03, 0.7)
         love.graphics.rectangle("fill", 0, 0, game.W, game.H)
@@ -432,6 +437,7 @@ function game.draw()
             centerText("press " .. input.label("start") .. " to try again", 120, assets.font)
         end
     end
+    touch.draw(game)
     drawCursor()
 end
 

@@ -14,6 +14,7 @@ local assets = require("src.assets")
 local input = require("src.input")
 local game = require("src.game")
 local crt = require("src.crt")
+local touch = require("src.touch")
 
 local canvas
 local scale, offsetX, offsetY = 1, 0, 0
@@ -32,6 +33,8 @@ function love.load()
     assets.load()
     crt.load()
     canvas = love.graphics.newCanvas(game.W, game.H)
+    touch.onCrtToggle = crt.toggle
+    touch.crtState = function() return crt.enabled end
     game.load()
     updateScale()
 end
@@ -44,6 +47,7 @@ function love.update(dt)
     -- If the game hiccups (window drag, etc.), don't let one giant step
     -- launch everything through walls.
     dt = math.min(dt, 1 / 30)
+    touch.update(dt, game)
     game.update(dt)
     crt.update(dt)
     input.endFrame()
@@ -85,15 +89,31 @@ function love.gamepadaxis(_, axis, value)
     input.gamepadaxis(axis, value)
 end
 
-function love.mousepressed(_, _, button)
+-- On phones, LÖVE also reports each touch as a mouse click
+-- (`istouch` = true). We ignore those: touch.lua handles real touches.
+function love.mousepressed(_, _, button, istouch)
+    if istouch then return end
     input.mousepressed(button)
+end
+
+function love.touchpressed(id, x, y)
+    touch.pressed(id, x, y, game)
+end
+
+function love.touchmoved(id, x, y)
+    touch.moved(id, x, y)
+end
+
+function love.touchreleased(id)
+    touch.released(id)
 end
 
 function love.wheelmoved(_, dy)
     input.wheelmoved(dy)
 end
 
-function love.mousemoved(_, _, dx, dy)
+function love.mousemoved(_, _, dx, dy, istouch)
+    if istouch then return end
     input.mousemoved(dx, dy)
 end
 

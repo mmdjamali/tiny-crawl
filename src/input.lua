@@ -6,7 +6,11 @@
 --   "move"  keyboard only: you attack in the direction you walk
 --   "mouse" keyboard + mouse: you attack toward the cursor
 --   "pad"   gamepad: right stick aims, otherwise the walk direction
+--   "touch" phone: on-screen controls (see touch.lua) with auto-aim
 local input = {}
+
+local system = love.system.getOS()
+input.isMobile = system == "Android" or system == "iOS"
 
 local keys = {
     up = { "w", "up" }, down = { "s", "down" },
@@ -31,8 +35,12 @@ local AIM_DEADZONE = 0.4
 
 input.pressed = {}   -- actions pressed THIS frame
 input.buffer = {}    -- remembers presses for a moment (input buffering)
-input.mode = "move"
-input.device = "keyboard"   -- for button prompts: "keyboard" or "pad"
+input.mode = input.isMobile and "touch" or "move"
+input.device = input.isMobile and "touch" or "keyboard"   -- "keyboard", "pad" or "touch"
+-- filled in every frame by touch.lua
+input.touchMoveX, input.touchMoveY = 0, 0
+input.touchAttackDown = false
+input.touchAimX, input.touchAimY = nil, nil
 input.mouseX, input.mouseY = 0, 0           -- in game (320x180) pixels
 input.view = { scale = 1, x = 0, y = 0 }    -- set by main.lua
 
@@ -42,6 +50,7 @@ local function trigger(action)
     input.pressed[action] = true
     input.buffer[action] = 0.15   -- a press counts for 0.15s, so early presses aren't lost
 end
+input.trigger = trigger   -- touch.lua presses buttons through this
 
 local function anyKey(list)
     for _, k in ipairs(list) do
@@ -71,7 +80,8 @@ end
 -- events (called from main.lua)
 ------------------------------------------------------------------------
 function input.keypressed(key)
-    input.device = "keyboard"
+    -- Android's BACK button arrives as "escape": it shouldn't hide the touch controls
+    if not (input.isMobile and key == "escape") then input.device = "keyboard" end
     for action, list in pairs(keys) do
         for _, k in ipairs(list) do
             if k == key then
@@ -125,6 +135,7 @@ function input.isDown(action)
     if keys[action] and anyKey(keys[action]) then return true end
     if action == "attack" and love.mouse.isDown(1) then return true end
     if action == "dash" and love.mouse.isDown(2) then return true end
+    if action == "attack" and input.touchAttackDown then return true end
     for _, js in ipairs(gamepads()) do
         for _, b in ipairs(buttons[action] or {}) do
             if js:isGamepadDown(b) then return true end
@@ -159,6 +170,9 @@ function input.move()
         local sx, sy = stick(js, "leftx", "lefty", DEADZONE)
         if sx ~= 0 or sy ~= 0 then x, y = sx, sy end
     end
+    if input.touchMoveX ~= 0 or input.touchMoveY ~= 0 then
+        x, y = input.touchMoveX, input.touchMoveY
+    end
     local l = math.sqrt(x * x + y * y)
     if l > 1 then x, y = x / l, y / l end
     return x, y
@@ -171,6 +185,8 @@ function input.aim(fromX, fromY)
     if input.mode == "mouse" then
         local dx, dy = input.mouseX - fromX, input.mouseY - fromY
         if dx * dx + dy * dy > 4 then return dx, dy end
+    elseif input.mode == "touch" then
+        if input.touchAimX then return input.touchAimX, input.touchAimY end
     elseif input.mode == "pad" then
         for _, js in ipairs(gamepads()) do
             local x, y = stick(js, "rightx", "righty", AIM_DEADZONE)
@@ -191,6 +207,10 @@ end
 
 -- Controller rumble. Strength 0..1, duration in seconds.
 function input.rumble(strength, duration)
+    if input.device == "touch" and input.isMobile then
+        love.system.vibrate(duration * 0.5 * strength)   -- the phone buzzes instead
+        return
+    end
     if input.device ~= "pad" then return end
     for _, js in ipairs(gamepads()) do
         if js:isVibrationSupported() then js:setVibration(strength, strength, duration) end
@@ -199,6 +219,7 @@ end
 
 -- Button names for on-screen prompts.
 function input.label(action)
+    if input.device == "touch" then return "TAP" end
     if input.device == "pad" then
         return ({ start = "A", attack = "X", dash = "A", pause = "START", swap = "Y" })[action]
     end
