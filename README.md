@@ -21,6 +21,13 @@ Run it with `love .` from this folder.
 back up. Any left in a room are gathered automatically when you leave. Chests and
 barrels drop more.
 
+**Bosses:** every 5th floor is a boss arena. Floor 5 is Gruk the Cyclops (charges and
+ground slams), floor 10 is Krakka the Red Crab (scuttles and spits orbs), and floor 15 is
+Morveth the Hollow Shaman (teleports, rings of orbs, summons bats and slimes). After that
+they return with more health. Each boss gets angry at half health. Dash through
+shockwaves, hide behind tombstones, and slash orbs with the sword to destroy them.
+A red glow behind the door means a boss is next.
+
 The game switches between these automatically, based on what you last touched.
 On-screen prompts change to match, and the controller rumbles on hits.
 
@@ -29,6 +36,8 @@ On-screen prompts change to match, and the controller rumbles on hits.
 - `src/game.lua`: game states, room flow, y-sorting, lighting, iris transition
 - `src/player.lua`: movement, sword swing, dash, waddle/squash animation
 - `src/enemies.lua`: monster types (slime, bat, spider, ghost) and their behaviors
+- `src/boss.lua`: bosses: a state machine of wind-up, attack and recover, plus shockwaves
+- `src/shots.lua`: the glowing orbs bosses throw
 - `src/arrows.lua`: arrows: flight, sticking in walls, pickup, pixel drawing
 - `src/items.lua`: coins, potions, chests
 - `src/room.lua`: room building, collision, door, torches, breakable props
