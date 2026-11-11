@@ -13,6 +13,7 @@ love.graphics.setDefaultFilter("nearest", "nearest")
 local assets = require("src.assets")
 local input = require("src.input")
 local game = require("src.game")
+local crt = require("src.crt")
 
 local canvas
 local scale, offsetX, offsetY = 1, 0, 0
@@ -29,6 +30,7 @@ end
 function love.load()
     love.mouse.setVisible(false)
     assets.load()
+    crt.load()
     canvas = love.graphics.newCanvas(game.W, game.H)
     game.load()
     updateScale()
@@ -43,6 +45,7 @@ function love.update(dt)
     -- launch everything through walls.
     dt = math.min(dt, 1 / 30)
     game.update(dt)
+    crt.update(dt)
     input.endFrame()
 end
 
@@ -57,10 +60,14 @@ function love.draw()
     -- 2) scale it up onto the real window, centered with black bars
     love.graphics.clear(0, 0, 0)
     love.graphics.setColor(1, 1, 1)
-    love.graphics.draw(canvas, offsetX, offsetY, 0, scale, scale)
+    crt.draw(canvas, offsetX, offsetY, scale)   -- F2 toggles the old-TV look
 end
 
 function love.keypressed(key)
+    if key == "f2" then
+        crt.toggle()
+        return
+    end
     if key == "f11" then
         love.window.setFullscreen(not love.window.getFullscreen())
         updateScale()

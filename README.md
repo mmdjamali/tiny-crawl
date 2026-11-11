@@ -14,6 +14,7 @@ Run it with `love .` from this folder.
 | Swap sword / bow | Q / Tab | mouse wheel or Q | Y |
 | Pause | Esc / P | Esc / P | Start / Back |
 | Fullscreen | F11 | F11 | |
+| Old-TV (CRT) effect on/off | F2 | F2 | |
 
 **Bow:** hold attack to draw, release to shoot. A full draw (it sparkles) fires a
 2-damage arrow that pierces through enemies. Arrows stick in walls and can be picked
@@ -34,6 +35,7 @@ On-screen prompts change to match, and the controller rumbles on hits.
 - `src/fx.lua`: particles, screen shake, hit-stop, afterimages, floor stains
 - `src/input.lua`: keyboard, mouse and gamepad, aim modes, rumble
 - `src/hud.lua`: hearts, gold, floor counter
+- `src/crt.lua`: old-TV shader (scanlines, curvature, glow), F2 toggles
 - `src/util.lua`: math helpers, easing, springs
 
 Art and sounds: [Kenney](https://kenney.nl) (CC0). The bow, arrows, hearts, coins, torches

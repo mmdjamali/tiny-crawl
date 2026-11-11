@@ -51,6 +51,12 @@ function assets.load()
         assets.sfx[group] = list
     end
 
+    -- The bow shot sound is generated in code (see below).
+    assets.sfx.bowshoot = {}
+    for i = 1, 3 do table.insert(assets.sfx.bowshoot, assets.synthBowShot(i)) end
+    assets.sfx.bowpower = {}
+    for i = 1, 2 do table.insert(assets.sfx.bowpower, assets.synthBowPower(i)) end
+
     assets.music = {}
     for _, name in ipairs({ "start", "clear", "death" }) do
         assets.music[name] = love.audio.newSource("assets/music/" .. name .. ".ogg", "static")
@@ -82,14 +88,114 @@ function assets.load()
     assets.glow:setFilter("linear", "linear")
 end
 
+-- SYNTHESIZED SOUND: a soft bowstring "thwip", built sample by sample.
+-- A sound is just a list of numbers between -1 and 1 (44100 per second).
+-- We mix two things:
+--   * a low "thrum": a sine wave sliding down in pitch, fading fast
+--   * an air "whoosh": random noise, smoothed so it isn't hissy
+function assets.synthBowShot(variant)
+    local rate = 44100
+    local duration = 0.2
+    local count = math.floor(rate * duration)
+    local data = love.sound.newSoundData(count, rate, 16, 1)
+    local base = 150 + variant * 12           -- each variant a bit different
+    local phase, smooth = 0, 0
+    for i = 0, count - 1 do
+        local t = i / rate
+        local fadeIn = math.min(1, t / 0.003)   -- avoid a click at the start
+        local freq = base - 50 * (t / duration)
+        phase = phase + freq / rate * 2 * math.pi
+        local thrum = (math.sin(phase) + 0.25 * math.sin(phase * 2)) * math.exp(-t * 24)
+        smooth = smooth + (love.math.random() * 2 - 1 - smooth) * 0.12   -- low-pass filter
+        local whoosh = smooth * math.min(1, t / 0.015) * math.exp(-t * 20) * 1.6
+        data:setSample(i, (thrum * 0.5 + whoosh * 0.5) * fadeIn * 0.7)
+    end
+    return love.audio.newSource(data, "static")
+end
+
+-- SYNTHESIZED: the FULL-POWER shot. Four layers mixed together:
+--   snap     a tiny crisp click when the string lets go
+--   thump    deep wooden string "thoom" (two slightly detuned tones
+--            beating against each other sound warmer than one)
+--   whoosh   noise through a filter whose pitch sweeps high -> low,
+--            like the arrow rushing away from you
+--   shimmer  two faint chime notes that match the sparkle trail
+function assets.synthBowPower(variant)
+    local rate = 44100
+    local duration = 0.5
+    local count = math.floor(rate * duration)
+    local samples = {}
+    local detune = variant * 1.3
+
+    local p1, p2, p3 = 0, 0, 0           -- oscillator phases
+    local low, band = 0, 0               -- filter state (whoosh)
+    local snapLp = 0                     -- filter state (snap)
+    local peak = 0
+    for i = 0, count - 1 do
+        local t = i / rate
+
+        -- SNAP: bright noise burst, gone in ~10ms
+        local noise = love.math.random() * 2 - 1
+        snapLp = snapLp + (noise - snapLp) * 0.5
+        local snap = (noise - snapLp) * math.exp(-t * 350) * 0.9
+
+        -- THUMP: ~105 Hz dropping a little, with a fast-fading overtone
+        local f = 105 + detune - 18 * math.min(1, t / 0.15)
+        p1 = p1 + f / rate * 2 * math.pi
+        p2 = p2 + (f + 1.7) / rate * 2 * math.pi
+        p3 = p3 + (f * 2.02) / rate * 2 * math.pi
+        local attack = math.min(1, t / 0.004)
+        local thump = (math.sin(p1) + math.sin(p2)) * 0.5 * math.exp(-t * 11) * attack
+                    + math.sin(p3) * 0.35 * math.exp(-t * 28) * attack
+
+        -- WHOOSH: band-pass filtered noise, center sweeping 2600 -> 350 Hz
+        local center = 350 + 2250 * math.exp(-t * 7)
+        local fc = 2 * math.sin(math.pi * center / rate)
+        local high = noise - low - 0.6 * band
+        band = band + fc * high
+        low = low + fc * band
+        local swell = math.min(1, t / 0.03) * math.exp(-t * 6.5)
+        local whoosh = band * swell * 0.55
+
+        -- SHIMMER: A6 + E7 chime, starting just after the snap
+        local st = math.max(0, t - 0.02)
+        local shimmer = (math.sin(st * 1760 * 2 * math.pi) + 0.7 * math.sin(st * 2637 * 2 * math.pi))
+                      * math.exp(-st * 9) * math.min(1, st / 0.01) * 0.05
+
+        local v = snap * 0.35 + thump * 0.6 + whoosh + shimmer
+        v = math.tanh(v * 1.4)   -- soft saturation adds warmth
+        samples[i] = v
+        peak = math.max(peak, math.abs(v))
+    end
+
+    -- normalize, and fade the last 20ms so it ends cleanly
+    local data = love.sound.newSoundData(count, rate, 16, 1)
+    local gain = 0.75 / peak
+    local fadeStart = count - math.floor(rate * 0.02)
+    for i = 0, count - 1 do
+        local fade = i > fadeStart and (count - i) / (count - fadeStart) or 1
+        data:setSample(i, samples[i] * gain * fade)
+    end
+    return love.audio.newSource(data, "static")
+end
+
 -- Play a random sound from a group with a slightly random pitch.
-function assets.play(name, volume, pitchVariation)
+-- `pitch` shifts the base pitch (1 = normal). Returns the playing source,
+-- so the caller can stop it early.
+local lastPlayed = {}
+function assets.play(name, volume, pitchVariation, pitch)
     local list = assets.sfx[name]
     if not list or #list == 0 then return end
+    -- Don't stack the same sound many times in the same instant:
+    -- that's what makes spammy sounds painful.
+    local now = love.timer.getTime()
+    if lastPlayed[name] and now - lastPlayed[name] < 0.045 then return end
+    lastPlayed[name] = now
     local src = list[love.math.random(#list)]:clone()
     src:setVolume(volume or 1)
-    src:setPitch(1 + (love.math.random() * 2 - 1) * (pitchVariation or 0.1))
+    src:setPitch((pitch or 1) + (love.math.random() * 2 - 1) * (pitchVariation or 0.1))
     src:play()
+    return src
 end
 
 function assets.jingle(name, volume)

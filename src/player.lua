@@ -96,7 +96,7 @@ function Player:update(dt, game)
         self.dashT = DASH_TIME
         self.dashCD = DASH_COOLDOWN
         self.vx, self.vy = dx * DASH_SPEED, dy * DASH_SPEED
-        self.charge = nil                       -- dashing cancels the bow
+        self:cancelDraw()                       -- dashing cancels the bow
         self.squash.v = self.squash.v - 8       -- stretch thin
         fx.dust(self.x, self.y, 5, 30)
         assets.play("dash", 0.6, 0.15)
@@ -145,7 +145,7 @@ function Player:update(dt, game)
     -- SWAP WEAPON ------------------------------------------------------
     if input.consume("swap") then
         self.weapon = self.weapon == "sword" and "bow" or "sword"
-        self.charge = nil
+        self:cancelDraw()
         self.squash.v = self.squash.v - 4
         assets.play("dash", 0.4, 0.1)
         fx.text(self.x, self.y - 22, self.weapon == "sword" and "SWORD" or "BOW", { 0.9, 0.9, 1 })
@@ -175,6 +175,13 @@ function Player:update(dt, game)
     end
 end
 
+-- Stop drawing the bow without shooting (and silence the creak).
+function Player:cancelDraw()
+    self.charge = nil
+    if type(self.creak) == "userdata" then self.creak:stop() end
+    self.creak = nil
+end
+
 -- BOW: hold attack to draw, release to fire.
 function Player:updateBow(dt, game)
     if not self.charge then
@@ -182,7 +189,7 @@ function Player:updateBow(dt, game)
             if self.arrows > 0 then
                 self.charge = 0
                 self.fullFlashDone = false
-                assets.play("bowdraw", 0.35, 0.1)
+                self.creak = nil
             else
                 -- empty quiver: shake the bow and say so
                 self.bowKick.v = self.bowKick.v + 15
@@ -195,6 +202,10 @@ function Player:updateBow(dt, game)
     end
 
     self.charge = math.min(1, self.charge + dt / DRAW_TIME)
+    -- the string creaks only if you're really drawing (not on quick taps)
+    if not self.creak and self.charge > 0.2 then
+        self.creak = assets.play("bowdraw", 0.25, 0.1) or true
+    end
     if self.charge >= 1 and not self.fullFlashDone then
         -- FULL DRAW: a ping of light tells you it's ready
         self.fullFlashDone = true
@@ -209,6 +220,8 @@ function Player:updateBow(dt, game)
         -- RELEASE
         local power = self.charge
         self.charge = nil
+        if type(self.creak) == "userdata" then self.creak:stop() end
+        self.creak = nil
         self.attackCD = 0.12
         self.arrows = self.arrows - 1
         local cx = self.x + self.aimX * 6
@@ -220,7 +233,13 @@ function Player:updateBow(dt, game)
         self.vy = self.vy - self.aimY * 40 * (0.5 + power)
         self.squash.v = self.squash.v + 3
         fx.shake(0.08 + power * 0.12)
-        assets.play("bowshoot", 0.5, 0.1)
+        -- quick shots: a small "thwip" that gets fuller the longer you drew.
+        -- full draw: its own big layered sound.
+        if power >= 1 then
+            assets.play("bowpower", 0.6, 0.04)
+        else
+            assets.play("bowshoot", 0.3 + 0.3 * power, 0.05, 0.85 + 0.25 * power)
+        end
         game.hud:onArrows()
     end
 end

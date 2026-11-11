@@ -422,6 +422,7 @@ function game.draw()
         love.graphics.rectangle("fill", 0, 0, game.W, game.H)
         centerText("PAUSED", 80, assets.bigFont)
         centerText(input.label("pause"):lower() .. " to resume", 104, assets.font, { 0.7, 0.7, 0.8 })
+        centerText("F2  old TV effect      F11  fullscreen", 150, assets.font, { 0.55, 0.5, 0.65 })
     elseif game.state == "dead" then
         love.graphics.setColor(0.05, 0, 0.03, 0.7)
         love.graphics.rectangle("fill", 0, 0, game.W, game.H)

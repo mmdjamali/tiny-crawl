@@ -71,7 +71,7 @@ function Arrow:stick()
     fx.dust(self.x, self.y, 2, 10)
     fx.burst(self.x, self.y, { z = self.z, count = 3, speed = 25, up = 20, life = 0.3,
         colors = { { 0.6, 0.55, 0.5 } }, size = 1 })
-    assets.play("arrowhit", 0.45, 0.15)
+    assets.play("arrowhit", 0.2 + 0.2 * self.power, 0.15)
 end
 
 -- After hitting a monster the arrow tumbles to the floor.
