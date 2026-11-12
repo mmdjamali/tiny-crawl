@@ -59,10 +59,15 @@ local function anyKey(list)
     return false
 end
 
+input.p2 = nil        -- player 2's controller, once they join (see input.padController)
+input.p2pad = nil     -- the gamepad player 2 owns; player 1 ignores it
+input.lastPad = nil   -- the gamepad player 1 used last
+
+-- Player 1's gamepads: every connected one except player 2's.
 local function gamepads()
     local list = {}
     for _, js in ipairs(love.joystick.getJoysticks()) do
-        if js:isGamepad() then table.insert(list, js) end
+        if js:isGamepad() and js ~= input.p2pad then table.insert(list, js) end
     end
     return list
 end
@@ -74,6 +79,78 @@ local function stick(js, ax, ay, dz)
     if l < dz then return 0, 0 end
     local s = math.min(1, (l - dz) / (1 - dz)) / l
     return x * s, y * s
+end
+
+-- One gamepad's view of the controls (shared by player 1 and player 2).
+local function padDown(js, action)
+    for _, b in ipairs(buttons[action] or {}) do
+        if js:isGamepadDown(b) then return true end
+    end
+    return action == "attack" and js:getGamepadAxis("triggerright") > 0.5
+end
+
+local function padMove(js)
+    local x, y = 0, 0
+    if js:isGamepadDown("dpleft") then x = x - 1 end
+    if js:isGamepadDown("dpright") then x = x + 1 end
+    if js:isGamepadDown("dpup") then y = y - 1 end
+    if js:isGamepadDown("dpdown") then y = y + 1 end
+    local sx, sy = stick(js, "leftx", "lefty", DEADZONE)
+    if sx ~= 0 or sy ~= 0 then x, y = sx, sy end
+    return x, y
+end
+
+local function consumeFrom(buffer, action)
+    if buffer[action] and buffer[action] > 0 then
+        buffer[action] = nil
+        return true
+    end
+    return false
+end
+
+local function normalized(x, y)
+    local l = math.sqrt(x * x + y * y)
+    if l > 1 then return x / l, y / l end
+    return x, y
+end
+
+-- A CONTROLLER is what a Player reads its buttons from. It answers
+-- isDown / consume / move / aim / rumble. Player 1's controller is this
+-- module itself (keyboard, mouse, touch, and any free gamepad); player 2
+-- gets one built around a single gamepad. A network player could be
+-- one more controller of the same shape.
+function input.padController(js)
+    local c = { js = js, buffer = {} }
+    local held = { triggerleft = false, triggerright = false }
+    local function trig(action) c.buffer[action] = 0.15 end
+
+    function c.press(button)
+        for action, list in pairs(buttons) do
+            for _, b in ipairs(list) do
+                if b == button then trig(action) end
+            end
+        end
+    end
+    function c.axis(axis, value)
+        if held[axis] == nil then return end
+        local down = value > 0.5
+        if down and not held[axis] then trig(axis == "triggerright" and "attack" or "dash") end
+        held[axis] = down
+    end
+    function c.update(dt)
+        for action, t in pairs(c.buffer) do c.buffer[action] = t - dt end
+    end
+    function c.isDown(action) return padDown(js, action) end
+    function c.consume(action) return consumeFrom(c.buffer, action) end
+    function c.move() return normalized(padMove(js)) end
+    function c.aim()
+        local x, y = stick(js, "rightx", "righty", AIM_DEADZONE)
+        if x ~= 0 or y ~= 0 then return x, y end
+    end
+    function c.rumble(strength, duration)
+        if js:isVibrationSupported() then js:setVibration(strength, strength, duration) end
+    end
+    return c
 end
 
 ------------------------------------------------------------------------
@@ -93,8 +170,10 @@ function input.keypressed(key)
     end
 end
 
-function input.gamepadpressed(button)
+function input.gamepadpressed(js, button)
+    if js and js == input.p2pad then return input.p2.press(button) end
     input.device, input.mode = "pad", "pad"
+    input.lastPad = js
     for action, list in pairs(buttons) do
         for _, b in ipairs(list) do
             if b == button then trigger(action) end
@@ -103,7 +182,8 @@ function input.gamepadpressed(button)
 end
 
 -- Triggers are analog axes, so we turn them into button presses.
-function input.gamepadaxis(axis, value)
+function input.gamepadaxis(js, axis, value)
+    if js and js == input.p2pad then return input.p2.axis(axis, value) end
     if triggerHeld[axis] == nil then
         if math.abs(value) > 0.5 then input.device, input.mode = "pad", "pad" end
         return
@@ -141,10 +221,7 @@ function input.isDown(action)
     end
     if action == "attack" and input.touchAttackDown then return true end
     for _, js in ipairs(gamepads()) do
-        for _, b in ipairs(buttons[action] or {}) do
-            if js:isGamepadDown(b) then return true end
-        end
-        if action == "attack" and js:getGamepadAxis("triggerright") > 0.5 then return true end
+        if padDown(js, action) then return true end
     end
     return false
 end
@@ -167,19 +244,13 @@ function input.move()
     if anyKey(keys.up) then y = y - 1 end
     if anyKey(keys.down) then y = y + 1 end
     for _, js in ipairs(gamepads()) do
-        if js:isGamepadDown("dpleft") then x = x - 1 end
-        if js:isGamepadDown("dpright") then x = x + 1 end
-        if js:isGamepadDown("dpup") then y = y - 1 end
-        if js:isGamepadDown("dpdown") then y = y + 1 end
-        local sx, sy = stick(js, "leftx", "lefty", DEADZONE)
-        if sx ~= 0 or sy ~= 0 then x, y = sx, sy end
+        local px, py = padMove(js)
+        if px ~= 0 or py ~= 0 then x, y = px, py end
     end
     if input.touchMoveX ~= 0 or input.touchMoveY ~= 0 then
         x, y = input.touchMoveX, input.touchMoveY
     end
-    local l = math.sqrt(x * x + y * y)
-    if l > 1 then x, y = x / l, y / l end
-    return x, y
+    return normalized(x, y)
 end
 
 -- Aim direction from the mouse or right stick, or nil if neither is
@@ -202,11 +273,7 @@ end
 
 -- Use a buffered press (returns true once, then forgets it).
 function input.consume(action)
-    if input.buffer[action] and input.buffer[action] > 0 then
-        input.buffer[action] = nil
-        return true
-    end
-    return false
+    return consumeFrom(input.buffer, action)
 end
 
 -- Controller rumble. Strength 0..1, duration in seconds.
@@ -237,6 +304,7 @@ function input.update(dt)
     for action, t in pairs(input.buffer) do
         input.buffer[action] = t - dt
     end
+    if input.p2 then input.p2.update(dt) end
     -- mouse position: window pixels -> game pixels
     local mx, my = love.mouse.getPosition()
     input.mouseX = (mx - input.view.x) / input.view.scale

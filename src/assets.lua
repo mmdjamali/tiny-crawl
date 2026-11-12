@@ -20,7 +20,7 @@ assets.T = {
     barrel = 82, crate = 63, tomb = 65, cross = 64,
     chest = 89, chestOpen = 91,
     -- characters
-    hero = 96,
+    hero = 96, hero2 = 99,
     slime = 108, bat = 120, ghost = 121, spider = 122,
     -- items
     sword = 104, potion = 115,
@@ -351,6 +351,7 @@ end
 -- `pitch` shifts the base pitch (1 = normal). Returns the playing source,
 -- so the caller can stop it early.
 local lastPlayed = {}
+local soundRng = love.math.newRandomGenerator(os.time())
 function assets.play(name, volume, pitchVariation, pitch)
     local list = assets.sfx[name]
     if not list or #list == 0 then return end
@@ -359,9 +360,11 @@ function assets.play(name, volume, pitchVariation, pitch)
     local now = love.timer.getTime()
     if lastPlayed[name] and now - lastPlayed[name] < 0.045 then return end
     lastPlayed[name] = now
-    local src = list[love.math.random(#list)]:clone()
+    -- own random generator: sounds skip on real time, so they mustn't touch
+    -- the game's random numbers (LAN play needs both sides to match)
+    local src = list[soundRng:random(#list)]:clone()
     src:setVolume(volume or 1)
-    src:setPitch((pitch or 1) + (love.math.random() * 2 - 1) * (pitchVariation or 0.1))
+    src:setPitch((pitch or 1) + (soundRng:random() * 2 - 1) * (pitchVariation or 0.1))
     src:play()
     return src
 end

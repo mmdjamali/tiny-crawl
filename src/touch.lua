@@ -62,11 +62,11 @@ function touch.pressed(id, wx, wy, game)
     input.device, input.mode = "touch", "touch"
     local x, y = toGame(wx, wy)
 
-    if game.state == "paused" then
+    if game.state == "paused" or game.state == "title" then
         for i, r in ipairs(game.menuRects) do
             if inRect(r, x, y) then game.menuActivate(i) return end
         end
-        input.trigger("pause")    -- tap anywhere else to resume
+        if game.state == "paused" then input.trigger("pause") end   -- tap anywhere else to resume
         return
     elseif game.state ~= "play" then
         input.trigger("start")        -- title / game over: tap to continue

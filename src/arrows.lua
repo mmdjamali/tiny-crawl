@@ -153,13 +153,13 @@ function Arrow:update(dt, game)
         self.wobble = math.max(0, self.wobble - dt * 2.5)
     end
 
-    -- pick up arrows lying around
-    local p = game.player
+    -- pick up arrows lying around (whoever walks over them)
+    local p = game.target(self.x, self.y)
     if self.state ~= "flying" and self.t > 0.3 and not p.dead
         and util.dist(self.x, self.y, p.x, p.y - 4) < 10 then
         self.dead = true
         p.arrows = p.arrows + 1
-        game.hud:onArrows()
+        p.hud:onArrows()
         assets.play("pickup", 0.4, 0.2)
         fx.text(p.x, p.y - 22, "+1", { 0.85, 0.75, 0.6 })
     end

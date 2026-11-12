@@ -41,8 +41,59 @@ function game.newRun()
     game.gold = 0
     game.deathPlayed = false
     game.hud = Hud.new()
-    game.player = Player.new(Room.DOOR_X * 16 + 8, (Room.H - 2) * 16 + 10)
+    local net = require("src.net")
+    game.player = Player.new(Room.DOOR_X * 16 + 8, (Room.H - 2) * 16 + 10, assets.T.hero,
+        net.active and net.ctl[1] or input, game.hud)
+    game.players = { game.player }
+    if net.active then game.addPlayer2(net.ctl[2])
+    elseif input.p2 then game.addPlayer2() end   -- player 2 stays in after a restart
     game.enterRoom()
+end
+
+------------------------------------------------------------------------
+-- TWO PLAYERS: player 2 joins by pressing START on a second gamepad
+-- (any gamepad, if player 1 is on keyboard/mouse). Same screen, shared
+-- gold; each has their own hearts, weapon and arrows.
+------------------------------------------------------------------------
+function game.addPlayer2(ctl)
+    local p1 = game.player
+    local p2 = Player.new(p1.x + 12, p1.y, assets.T.hero2, ctl or input.p2, Hud.new())
+    game.players[2] = p2
+    return p2
+end
+
+function game.tryJoin(js, button)
+    if button ~= "start" or input.p2 or game.state ~= "play" or require("src.net").active then return false end
+    if input.device == "pad" and input.lastPad == js then return false end   -- that's player 1's pad
+    input.p2, input.p2pad = input.padController(js), js
+    local p2 = game.addPlayer2()
+    fx.text(p2.x, p2.y - 22, "PLAYER 2", { 0.6, 0.85, 1 })
+    fx.ring(p2.x, p2.y, 20, 0.4, { 0.6, 0.85, 1 })
+    assets.play("select", 0.6)
+    return true
+end
+
+function game.removePlayer2()
+    input.p2, input.p2pad = nil, nil
+    game.players[2] = nil
+end
+
+-- The living player closest to (x, y); monsters chase this one.
+-- Falls back to player 1 so callers always get someone.
+function game.target(x, y)
+    local best, bestD = nil, math.huge
+    for _, p in ipairs(game.players) do
+        local d = util.dist(x, y, p.x, p.y)
+        if not p.dead and d < bestD then best, bestD = p, d end
+    end
+    return best or game.player
+end
+
+function game.allDead()
+    for _, p in ipairs(game.players) do
+        if not p.dead then return false end
+    end
+    return true
 end
 
 -- Which monsters can appear on each floor. Deeper = more and nastier.
@@ -70,10 +121,15 @@ function game.enterRoom()
     game.clearTimer = 0
     game.spawnTimer = 0.5        -- short calm before monsters appear
     game.spawned = false
-    local p = game.player
-    p.x, p.y = Room.DOOR_X * 16 + 8, (Room.H - 2) * 16 + 10
-    p.vx, p.vy = 0, -40
-    p.aimX, p.aimY = 0, -1
+    for i, p in ipairs(game.players) do
+        p.x, p.y = Room.DOOR_X * 16 + 8 + (#game.players > 1 and (i * 2 - 3) * 10 or 0), (Room.H - 2) * 16 + 10
+        p.vx, p.vy = 0, -40
+        p.aimX, p.aimY = 0, -1
+        if p.dead then
+            -- a fallen partner gets back up in the next room
+            p.dead, p.deathT, p.hp, p.invuln = false, 0, 2, 1
+        end
+    end
 end
 
 function game.spawnEnemies()
@@ -92,6 +148,11 @@ end
 function game.spawnBoss()
     local kind, loop = Boss.forDepth(game.depth)
     game.boss = Boss.new(kind, Room.W * 8, 4 * 16 + 12, loop)
+    if #game.players > 1 then   -- two heroes hit twice as often
+        local b = game.boss
+        b.maxHp = math.floor(b.maxHp * 1.5)
+        b.hp, b.shownHp = b.maxHp, b.maxHp
+    end
     table.insert(game.enemies, game.boss)
 end
 
@@ -145,7 +206,9 @@ function game:onEnemyKilled(e, x, y)
     for _ = 1, e.def.gold + love.math.random(0, 1) do
         table.insert(game.pickups, items.pickup("coin", e.x, e.y - 2))
     end
-    local potionChance = game.player.hp <= 2 and 0.2 or 0.05
+    local low = false
+    for _, p in ipairs(game.players) do low = low or (not p.dead and p.hp <= 2) end
+    local potionChance = low and 0.2 or 0.05
     if love.math.random() < potionChance then
         table.insert(game.pickups, items.pickup("potion", e.x, e.y - 2))
     end
@@ -196,10 +259,58 @@ local MENU = {
 game.menuRects = {}   -- filled by draw; touch.lua taps against it
 game.menuSel = 1
 
+-- TITLE MENU: single player, host, any LAN games heard, or type an IP.
+game.ipText, game.typing = "", false
+local function startSolo()
+    assets.jingle("start", 0.5)
+    game.newRun()
+    game.state = "play"
+    game.iris = { phase = "in", t = 0 }
+end
+local function titleMenu()
+    local net = require("src.net")
+    if net.busy() then return { { label = function() return "CANCEL" end, run = function() net.stop() end } } end
+    local m = {
+        { label = function() return "SINGLE PLAYER" end, run = startSolo },
+        { label = function() return "HOST LAN GAME" end, run = net.host },
+    }
+    local ips = {}
+    for ip in pairs(net.found) do ips[#ips + 1] = ip end
+    table.sort(ips)
+    for _, ip in ipairs(ips) do
+        m[#m + 1] = { label = function() return "JOIN " .. ip end, run = function() net.join(ip) end }
+    end
+    m[#m + 1] = { label = function()
+        if not game.typing then return "JOIN BY IP" end
+        return "IP: " .. game.ipText .. (math.floor(game.time * 2) % 2 == 0 and "_" or " ")
+    end, run = function()
+        game.typing = true
+        love.keyboard.setTextInput(true)   -- phones show their keyboard
+    end }
+    return m
+end
+local function currentMenu() return game.state == "title" and titleMenu() or MENU end
+
+local function stopTyping()
+    game.typing = false
+    if input.isMobile then love.keyboard.setTextInput(false) end
+end
+function game.typeText(t)
+    game.ipText = (game.ipText .. t:gsub("[^%d%.]", "")):sub(1, 15)
+end
+function game.typeKey(key)
+    if key == "backspace" then game.ipText = game.ipText:sub(1, -2)
+    elseif key == "escape" then stopTyping()
+    elseif key == "return" or key == "kpenter" then
+        stopTyping()
+        if game.ipText ~= "" then require("src.net").join(game.ipText) end
+    end
+end
+
 function game.menuActivate(i)
     game.menuSel = i
     assets.play("select", 0.5)
-    MENU[i].run()
+    currentMenu()[i].run()
 end
 
 function game.update(dt)
@@ -209,18 +320,20 @@ function game.update(dt)
     if game.state == "title" then
         game.room:update(dt)
         fx.update(dt)
-        if input.consume("start") then
-            assets.play("select", 0.6)
-            assets.jingle("start", 0.5)
-            game.newRun()
-            game.state = "play"
-            game.iris = { phase = "in", t = 0 }
+        local n = #titleMenu()
+        game.menuSel = util.clamp(game.menuSel, 1, n)
+        if not game.typing then
+            if input.consume("up") then game.menuSel = (game.menuSel - 2) % n + 1 end
+            if input.consume("down") then game.menuSel = game.menuSel % n + 1 end
+            local a, b = input.consume("start"), input.consume("attack")
+            if a or b then game.menuActivate(game.menuSel) end
         end
         return
     end
 
     -- pause / unpause (Esc, P, or START on a controller)
-    if input.consume("pause") then
+    local net = require("src.net")   -- no pausing a LAN game: the other side keeps going
+    if not net.active and (input.consume("pause") or (input.p2 and input.p2.consume("pause"))) then
         if game.state == "play" then
             setPaused(true)
         elseif game.state == "paused" then
@@ -238,7 +351,13 @@ function game.update(dt)
         return
     end
 
-    if game.state == "dead" and input.consume("start") then
+    local restart
+    if net.active then   -- in LAN play only the synced controllers count
+        restart = game.players[1].ctl.consume("start") or (game.players[2] and game.players[2].ctl.consume("start"))
+    else
+        restart = input.consume("start")
+    end
+    if game.state == "dead" and restart then
         assets.play("select", 0.6)
         game.newRun()
         game.state = "play"
@@ -270,8 +389,7 @@ function game.update(dt)
         end
     end
 
-    local p = game.player
-    p:update(dt, game)
+    for _, p in ipairs(game.players) do p:update(dt, game) end
     game.room:update(dt)
     for _, e in ipairs(game.enemies) do e:update(dt, game) end
     game.separateEnemies(dt)
@@ -292,7 +410,7 @@ function game.update(dt)
     removeDead(game.pickups)
     removeDead(game.arrows)
     fx.update(dt)
-    game.hud:update(dt, game)
+    for _, p in ipairs(game.players) do p.hud:update(dt, game, p) end
 
     if not game.spawned then
         game.spawnTimer = game.spawnTimer - dt
@@ -309,8 +427,12 @@ function game.update(dt)
             game.room:openDoor()
             table.insert(game.chests, items.chest(Room.W * 8, Room.H * 8 + 4))
         end
-        -- walk through the open door to go deeper
-        if game.room.doorAnim >= 1 and p.y < 30 and math.abs(p.x - (Room.DOOR_X * 16 + 8)) < 8 and not game.iris then
+        -- walk through the open door to go deeper (either player can)
+        local p
+        for _, q in ipairs(game.players) do
+            if not q.dead and q.y < 30 and math.abs(q.x - (Room.DOOR_X * 16 + 8)) < 8 then p = q end
+        end
+        if game.room.doorAnim >= 1 and p and not game.iris then
             game.iris = { phase = "out", t = 0 }
             assets.play("door", 0.4, 0.2)
             -- leaving the room: you automatically gather your arrows
@@ -325,17 +447,21 @@ function game.update(dt)
         end
     end
 
-    if p.dead and game.state == "play" then
-        if p.deathT > 0.01 and not game.deathPlayed then
+    -- game over only when everyone is down
+    if game.allDead() and game.state == "play" then
+        local t = math.huge
+        for _, p in ipairs(game.players) do t = math.min(t, p.deathT) end
+        if t > 0.01 and not game.deathPlayed then
             game.deathPlayed = true
             assets.jingle("death", 0.5)
         end
-        if p.deathT > 1.2 then game.state = "dead" end
+        if t > 1.2 then game.state = "dead" end
     end
 end
 
-function game.onControllerLost()
-    if game.state == "play" then setPaused(true) end
+function game.onControllerLost(js)
+    if js and js == input.p2pad then return game.removePlayer2() end
+    if game.state == "play" and not require("src.net").active then setPaused(true) end
 end
 
 ------------------------------------------------------------------------
@@ -378,7 +504,9 @@ local function drawWorld()
     -- Y-SORT: things lower on screen are drawn later (in front).
     local list = {}
     room:collectDrawables(list)
-    if game.state ~= "title" then game.player:collectDrawables(list) end
+    if game.state ~= "title" then
+        for _, p in ipairs(game.players) do p:collectDrawables(list) end
+    end
     for _, e in ipairs(game.enemies) do e:collectDrawables(list) end
     for _, it in ipairs(game.pickups) do it:collectDrawables(list) end
     for _, c in ipairs(game.chests) do c:collectDrawables(list) end
@@ -393,9 +521,11 @@ local function drawWorld()
     -- lights
     local lights = room:lights()
     if game.state ~= "title" then
-        local pl = game.player:light()
-        pl.r = pl.r + love.math.noise(game.time * 3) * 6
-        table.insert(lights, pl)
+        for i, p in ipairs(game.players) do
+            local pl = p:light()
+            pl.r = pl.r + love.math.noise(game.time * 3, i) * 6
+            table.insert(lights, pl)
+        end
     end
     for _, it in ipairs(game.pickups) do
         if it.kind == "potion" then table.insert(lights, { x = it.x, y = it.y - 6, r = 18, color = { 1, 0.3, 0.35 }, power = 0.6 }) end
@@ -425,6 +555,22 @@ local function centerText(str, y, font, color)
     shadowText(str, math.floor(game.W / 2 - font:getWidth(str) / 2), y, font, color)
 end
 
+-- A column of menu buttons; remembers their rects for touch taps.
+local function drawMenu(items, y0, w, step)
+    game.menuRects = {}
+    for i, item in ipairs(items) do
+        local y = y0 + (i - 1) * step
+        local r = { x = game.W / 2 - w / 2, y = y, w = w, h = step - 3 }
+        game.menuRects[i] = r
+        local sel = i == game.menuSel and input.device ~= "touch"
+        love.graphics.setColor(0.1, 0.07, 0.14, 0.9)
+        love.graphics.rectangle("fill", r.x, r.y, r.w, r.h)
+        love.graphics.setColor(sel and { 1, 0.9, 0.5 } or { 0.45, 0.4, 0.55 })
+        love.graphics.rectangle("line", r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1)
+        centerText(item.label(), y + math.floor((step - 3) / 2) - 4, assets.font, sel and { 1, 0.9, 0.5 } or { 0.8, 0.75, 0.9 })
+    end
+end
+
 local function drawTitle()
     love.graphics.setColor(0.05, 0.03, 0.08, 0.55)
     love.graphics.rectangle("fill", 0, 0, game.W, game.H)
@@ -435,17 +581,13 @@ local function drawTitle()
     local x = math.floor(game.W / 2 - total / 2)
     for i = 1, #title do
         local ch = title:sub(i, i)
-        local y = 50 + math.floor(math.sin(game.time * 3 + i * 0.5) * 3 + 0.5)
+        local y = 24 + math.floor(math.sin(game.time * 3 + i * 0.5) * 3 + 0.5)
         shadowText(ch, x, y, font, { 1, 0.85, 0.5 })
         x = x + font:getWidth(ch)
     end
-    -- hero idling in the middle
-    local s = math.sin(game.time * 3) * 0.04
-    assets.shadow(game.W / 2, 112, 6)
-    assets.draw(assets.T.hero, game.W / 2, 112, 0, 1 + s, 1 - s)
-    if math.floor(game.time * 2) % 2 == 0 then
-        centerText("press " .. input.label("start"), 128, assets.font, { 0.9, 0.9, 1 })
-    end
+    drawMenu(titleMenu(), 56, 150, 17)
+    local net = require("src.net")
+    if net.status then centerText(net.status, 6, assets.font, { 0.7, 0.8, 1 }) end
     local controls
     if input.device == "touch" then
         controls = { "left side: move    right side: attack, dash, swap", "tap ATTACK to auto-aim, drag it to aim yourself" }
@@ -548,6 +690,8 @@ function game.draw()
 
     drawIris()
     game.hud:draw(game, game.W, game.H)
+    local p2 = game.players[2]
+    if p2 then p2.hud:draw(game, game.W, game.H, p2, 15) end
     drawBanner()
 
     if game.cleared and game.room.doorAnim >= 1 and not game.iris then
@@ -559,21 +703,14 @@ function game.draw()
         love.graphics.setColor(1, 1, 1)
     end
 
+    if require("src.net").waiting then
+        centerText("waiting for the other player...", 80, assets.font, { 1, 0.9, 0.5 })
+    end
     if game.state == "paused" then
         love.graphics.setColor(0, 0, 0, 0.6)
         love.graphics.rectangle("fill", 0, 0, game.W, game.H)
         centerText("PAUSED", 40, assets.bigFont)
-        for i, item in ipairs(MENU) do
-            local y = 76 + (i - 1) * 20
-            local r = { x = game.W / 2 - 55, y = y, w = 110, h = 16 }
-            game.menuRects[i] = r
-            local sel = i == game.menuSel and input.device ~= "touch"
-            love.graphics.setColor(0.1, 0.07, 0.14, 0.9)
-            love.graphics.rectangle("fill", r.x, r.y, r.w, r.h)
-            love.graphics.setColor(sel and { 1, 0.9, 0.5 } or { 0.45, 0.4, 0.55 })
-            love.graphics.rectangle("line", r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1)
-            centerText(item.label(), y + 4, assets.font, sel and { 1, 0.9, 0.5 } or { 0.8, 0.75, 0.9 })
-        end
+        drawMenu(MENU, 76, 110, 20)
         if input.device ~= "touch" then
             centerText("F11  fullscreen", 164, assets.font, { 0.55, 0.5, 0.65 })
         end

@@ -25,8 +25,13 @@ local SWING_ARC = 1.9        -- radians either side of aim direction
 local DRAW_TIME = 0.55       -- seconds to fully draw the bow
 local START_ARROWS = 12
 
-function Player.new(x, y)
+-- sprite: which hero tile to draw (player 2 is a different knight).
+-- ctl: the controller to read (see input.lua); hud: this player's HUD.
+function Player.new(x, y, sprite, ctl, hud)
     local self = setmetatable({}, Player)
+    self.sprite = sprite or T.hero
+    self.ctl = ctl or input
+    self.hud = hud
     self.x, self.y = x, y          -- position of the FEET
     self.vx, self.vy = 0, 0
     self.hw, self.hh = 4, 3        -- small collision box around the feet
@@ -75,10 +80,11 @@ function Player:update(dt, game)
     util.updateSpring(self.squash, dt)
     util.updateSpring(self.bowKick, dt)
 
-    local mx, my = input.move()
+    local ctl = self.ctl
+    local mx, my = ctl.move()
     -- AIM: mouse / right stick if in use, otherwise the walk direction
     local cx, cy = self:center()
-    local ax, ay = input.aim(game.OX + cx, game.OY + cy)
+    local ax, ay = ctl.aim(game.OX + cx, game.OY + cy)
     self.freeAim = ax ~= nil
     if ax then
         self.aimX, self.aimY = util.norm(ax, ay)
@@ -90,7 +96,7 @@ function Player:update(dt, game)
     self.faceScale = util.damp(self.faceScale, self.face, 30, dt)
 
     -- DASH ----------------------------------------------------------
-    if self.dashCD == 0 and input.consume("dash") then
+    if self.dashCD == 0 and ctl.consume("dash") then
         local dx, dy = mx, my
         if dx == 0 and dy == 0 then dx, dy = self.aimX, self.aimY end
         dx, dy = util.norm(dx, dy)
@@ -108,7 +114,7 @@ function Player:update(dt, game)
         self.ghostTimer = self.ghostTimer - dt
         if self.ghostTimer <= 0 then
             self.ghostTimer = 0.025
-            fx.ghost(T.hero, self.x, self.y, self.faceScale, 1)
+            fx.ghost(self.sprite, self.x, self.y, self.faceScale, 1)
         end
         if self.dashT <= 0 then
             self.vx, self.vy = self.vx * 0.35, self.vy * 0.35
@@ -144,13 +150,13 @@ function Player:update(dt, game)
     self.idleT = self.idleT + dt
 
     -- SWAP WEAPON ------------------------------------------------------
-    if input.consume("swap") then
+    if ctl.consume("swap") then
         self.weapon = self.weapon == "sword" and "bow" or "sword"
         self:cancelDraw()
         self.squash.v = self.squash.v - 4
         assets.play("dash", 0.4, 0.1)
         fx.text(self.x, self.y - 22, self.weapon == "sword" and "SWORD" or "BOW", { 0.9, 0.9, 1 })
-        game.hud:onSwap()
+        self.hud:onSwap()
     end
 
     if self.weapon == "bow" then
@@ -159,7 +165,7 @@ function Player:update(dt, game)
     end
 
     -- ATTACK ------------------------------------------------------------
-    if self.attackCD == 0 and input.consume("attack") then
+    if self.attackCD == 0 and ctl.consume("attack") then
         self.attackT = 0
         self.attackCD = SWING_COOLDOWN
         self.swingDir = -self.swingDir
@@ -186,7 +192,7 @@ end
 -- BOW: hold attack to draw, release to fire.
 function Player:updateBow(dt, game)
     if not self.charge then
-        if self.attackCD == 0 and input.consume("attack") then
+        if self.attackCD == 0 and self.ctl.consume("attack") then
             if self.arrows > 0 then
                 self.charge = 0
                 self.fullFlashDone = false
@@ -217,7 +223,7 @@ function Player:updateBow(dt, game)
         assets.play("bowready", 0.5, 0.03)
     end
 
-    if not input.isDown("attack") then
+    if not self.ctl.isDown("attack") then
         -- RELEASE
         local power = self.charge
         self.charge = nil
@@ -241,7 +247,7 @@ function Player:updateBow(dt, game)
         else
             assets.play("bowshoot", 0.3 + 0.3 * power, 0.05, 0.85 + 0.25 * power)
         end
-        game.hud:onArrows()
+        self.hud:onArrows()
     end
 end
 
@@ -291,10 +297,10 @@ function Player:hurt(fromX, fromY, game)
     self.squash.v = self.squash.v + 9
     fx.freeze(0.09)
     fx.shake(0.55)
-    input.rumble(0.8, 0.25)
+    self.ctl.rumble(0.8, 0.25)
     fx.burst(self.x, self.y - 6, { count = 10, speed = 50, colors = { { 0.85, 0.15, 0.2 }, { 0.6, 0.1, 0.15 } }, stain = true })
     assets.play("hurt", 0.8)
-    game.hud:onHurt()
+    self.hud:onHurt()
     if self.hp <= 0 then
         self.dead = true
         self.vx, self.vy = 0, 0
@@ -323,7 +329,7 @@ function Player:draw()
         local t = util.ease.outBack(math.min(1, self.deathT * 2.5))
         assets.shadow(x, y, 6)
         love.graphics.setColor(1, 1 - t * 0.4, 1 - t * 0.4)
-        assets.draw(T.hero, x, y, t * math.pi / 2 * self.face, self.face, 1)
+        assets.draw(self.sprite, x, y, t * math.pi / 2 * self.face, self.face, 1)
         love.graphics.setColor(1, 1, 1)
         return
     end
@@ -353,7 +359,7 @@ function Player:draw()
     if self.weapon == "bow" and swordBehind then self:drawBow() end
 
     local flash = self.flash > 0 and 1 or 0
-    assets.drawFlash(flash, T.hero, x, math.floor(y - hop + 0.5), tilt, sx, sy)
+    assets.drawFlash(flash, self.sprite, x, math.floor(y - hop + 0.5), tilt, sx, sy)
 
     if swinging and not swordBehind then self:drawSword() end
     if self.weapon == "bow" and not swordBehind then self:drawBow() end

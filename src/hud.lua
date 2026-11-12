@@ -85,8 +85,9 @@ local function drawHeart(x, y, full)
     end
 end
 
-function Hud:update(dt, game)
-    local p = game.player
+-- p: whose hearts this HUD tracks (player 1 unless given).
+function Hud:update(dt, game, p)
+    p = p or game.player
     for i = 1, p.maxHp do
         self.heartPop[i] = self.heartPop[i] or util.spring(0, 500, 12)
         util.updateSpring(self.heartPop[i], dt)
@@ -108,8 +109,10 @@ function Hud:update(dt, game)
     self.shownGold = util.approach(self.shownGold, game.gold, math.max(10, (game.gold - self.shownGold) * 8) * dt)
 end
 
-function Hud:draw(game, w, h)
-    local p = game.player
+-- Player 2 passes p and oy: just their hearts and weapons, one row down.
+function Hud:draw(game, w, h, p, oy)
+    p = p or game.player
+    oy = oy or 0
 
     -- red edges when hurt
     if self.hurtFlash > 0 then
@@ -126,7 +129,7 @@ function Hud:draw(game, w, h)
         local pop = self.heartPop[i] and self.heartPop[i].x or 0
         local hop = math.floor(-math.abs(pop) * 3 + 0.5)
         if p.hp == 1 and i == 1 then hop = hop - math.floor(math.max(0, math.sin(love.timer.getTime() * 8)) * 2 + 0.5) end
-        drawHeart(10 + (i - 1) * 9, 9 + hop, i <= p.hp)
+        drawHeart(10 + (i - 1) * 9, 9 + hop + oy, i <= p.hp)
     end
 
     -- weapon slots: the selected one is lit up and hops when you swap
@@ -134,7 +137,7 @@ function Hud:draw(game, w, h)
     for i, w in ipairs({ "sword", "bow" }) do
         local x = sx + (i - 1) * 15
         local active = p.weapon == w
-        local y = 2 + (active and math.floor(-math.abs(self.swapPop.x) * 0.1 + 0.5) or 0)
+        local y = 2 + oy + (active and math.floor(-math.abs(self.swapPop.x) * 0.1 + 0.5) or 0)
         love.graphics.setColor(0.08, 0.05, 0.1, 0.8)
         love.graphics.rectangle("fill", x, y, 13, 13)
         if active then love.graphics.setColor(1, 0.9, 0.5) else love.graphics.setColor(0.35, 0.3, 0.4) end
@@ -152,12 +155,13 @@ function Hud:draw(game, w, h)
     love.graphics.setFont(assets.font)
     -- arrow count
     local astr = tostring(p.arrows)
-    local ay = 4 + math.floor(-math.abs(self.arrowPop.x) * 0.12 + 0.5)
+    local ay = 4 + oy + math.floor(-math.abs(self.arrowPop.x) * 0.12 + 0.5)
     local acol = p.arrows == 0 and { 1, 0.4, 0.4 } or { 0.9, 0.85, 0.75 }
     love.graphics.setColor(0, 0, 0)
     love.graphics.print(astr, sx + 32, ay + 1)
     love.graphics.setColor(acol)
     love.graphics.print(astr, sx + 31, ay)
+    if oy > 0 then love.graphics.setColor(1, 1, 1) return end   -- the rest is shared
 
     -- gold
     local gy = math.floor(-math.abs(self.goldPop.x) * 0.15 + 0.5)   -- hop when gold is picked up
