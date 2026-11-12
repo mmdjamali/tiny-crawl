@@ -41,9 +41,12 @@ function game.newRun()
     game.gold = 0
     game.deathPlayed = false
     game.hud = Hud.new()
-    game.player = Player.new(Room.DOOR_X * 16 + 8, (Room.H - 2) * 16 + 10, assets.T.hero, input, game.hud)
+    local net = require("src.net")
+    game.player = Player.new(Room.DOOR_X * 16 + 8, (Room.H - 2) * 16 + 10, assets.T.hero,
+        net.active and net.ctl[1] or input, game.hud)
     game.players = { game.player }
-    if input.p2 then game.addPlayer2() end   -- player 2 stays in after a restart
+    if net.active then game.addPlayer2(net.ctl[2])
+    elseif input.p2 then game.addPlayer2() end   -- player 2 stays in after a restart
     game.enterRoom()
 end
 
@@ -52,15 +55,15 @@ end
 -- (any gamepad, if player 1 is on keyboard/mouse). Same screen, shared
 -- gold; each has their own hearts, weapon and arrows.
 ------------------------------------------------------------------------
-function game.addPlayer2()
+function game.addPlayer2(ctl)
     local p1 = game.player
-    local p2 = Player.new(p1.x + 12, p1.y, assets.T.hero2, input.p2, Hud.new())
+    local p2 = Player.new(p1.x + 12, p1.y, assets.T.hero2, ctl or input.p2, Hud.new())
     game.players[2] = p2
     return p2
 end
 
 function game.tryJoin(js, button)
-    if button ~= "start" or input.p2 or game.state ~= "play" then return false end
+    if button ~= "start" or input.p2 or game.state ~= "play" or require("src.net").active then return false end
     if input.device == "pad" and input.lastPad == js then return false end   -- that's player 1's pad
     input.p2, input.p2pad = input.padController(js), js
     local p2 = game.addPlayer2()
@@ -280,7 +283,8 @@ function game.update(dt)
     end
 
     -- pause / unpause (Esc, P, or START on a controller)
-    if input.consume("pause") or (input.p2 and input.p2.consume("pause")) then
+    local net = require("src.net")   -- no pausing a LAN game: the other side keeps going
+    if not net.active and (input.consume("pause") or (input.p2 and input.p2.consume("pause"))) then
         if game.state == "play" then
             setPaused(true)
         elseif game.state == "paused" then
@@ -298,7 +302,13 @@ function game.update(dt)
         return
     end
 
-    if game.state == "dead" and input.consume("start") then
+    local restart
+    if net.active then   -- in LAN play only the synced controllers count
+        restart = game.players[1].ctl.consume("start") or (game.players[2] and game.players[2].ctl.consume("start"))
+    else
+        restart = input.consume("start")
+    end
+    if game.state == "dead" and restart then
         assets.play("select", 0.6)
         game.newRun()
         game.state = "play"
@@ -402,7 +412,7 @@ end
 
 function game.onControllerLost(js)
     if js and js == input.p2pad then return game.removePlayer2() end
-    if game.state == "play" then setPaused(true) end
+    if game.state == "play" and not require("src.net").active then setPaused(true) end
 end
 
 ------------------------------------------------------------------------
@@ -517,6 +527,8 @@ local function drawTitle()
     if math.floor(game.time * 2) % 2 == 0 then
         centerText("press " .. input.label("start"), 128, assets.font, { 0.9, 0.9, 1 })
     end
+    local net = require("src.net")
+    centerText(net.status or "LAN co-op: H to host, G to join", 4, assets.font, { 0.7, 0.8, 1 })
     local controls
     if input.device == "touch" then
         controls = { "left side: move    right side: attack, dash, swap", "tap ATTACK to auto-aim, drag it to aim yourself" }

@@ -15,6 +15,7 @@ local input = require("src.input")
 local game = require("src.game")
 local crt = require("src.crt")
 local touch = require("src.touch")
+local net = require("src.net")
 
 local canvas
 local scale, offsetX, offsetY = 1, 0, 0
@@ -28,13 +29,14 @@ local function updateScale()
     input.view.scale, input.view.x, input.view.y = scale, offsetX, offsetY
 end
 
-function love.load()
+function love.load(args)
     love.mouse.setVisible(false)
     assets.load()
     crt.load()
     canvas = love.graphics.newCanvas(game.W, game.H)
     game.load()
     updateScale()
+    if args[1] == "join" then net.join(game, args[2]) end   -- love . join 192.168.1.5
 end
 
 function love.resize()
@@ -46,7 +48,7 @@ function love.update(dt)
     -- launch everything through walls.
     dt = math.min(dt, 1 / 30)
     touch.update(dt, game)
-    game.update(dt)
+    if not (net.busy() and net.update(dt)) then game.update(dt) end
     crt.update(dt)
     input.endFrame()
 end
@@ -75,6 +77,9 @@ function love.keypressed(key)
         updateScale()
         return
     end
+    if key == "escape" and net.busy() then net.stop("left the LAN game") return end
+    if game.state == "title" and key == "h" then return net.host(game) end
+    if game.state == "title" and key == "g" then return net.join(game) end
     if key == "escape" and game.state == "title" then love.event.quit() end
     input.keypressed(key)
 end
