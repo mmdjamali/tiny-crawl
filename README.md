@@ -35,6 +35,11 @@ closest. A fallen player gets back up in the next room, and the run ends only wh
 are down. Bosses have 50% more health with two players. Unplugging player 2's
 controller makes them leave.
 
+**LAN co-op:** on two computers on the same network, press H on the title screen on one
+(host) and G on the other (join). The joiner finds the host by itself. If it can't (some
+routers block this), run `love . join <host IP>`. The host is player 1. A LAN game can't be
+paused; Esc leaves it.
+
 The game switches between these automatically, based on what you last touched.
 On-screen prompts change to match, and the controller rumbles on hits.
 
