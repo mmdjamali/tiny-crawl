@@ -133,8 +133,12 @@ end
 -- hold to draw, release to shoot.)
 function input.isDown(action)
     if keys[action] and anyKey(keys[action]) then return true end
-    if action == "attack" and love.mouse.isDown(1) then return true end
-    if action == "dash" and love.mouse.isDown(2) then return true end
+    -- ponytail: on touch, LÖVE fakes a mouse that stays "down" while the first
+    -- finger (the joystick) is held, so the bow never saw the release. Skip it.
+    if input.device ~= "touch" then
+        if action == "attack" and love.mouse.isDown(1) then return true end
+        if action == "dash" and love.mouse.isDown(2) then return true end
+    end
     if action == "attack" and input.touchAttackDown then return true end
     for _, js in ipairs(gamepads()) do
         for _, b in ipairs(buttons[action] or {}) do
