@@ -7,14 +7,15 @@
 -- ticks ahead so the network trip (a few ms on LAN) is hidden.
 --
 -- Finding each other: the host shouts "tinycrawl" on the LAN every
--- second (UDP broadcast); the joiner listens and connects to whoever
--- shouted. `love . join 192.168.1.5` skips the search.
+-- second (UDP broadcast). The title screen listens and lists everyone
+-- who shouted lately in net.found. `love . join 192.168.1.5` also works.
 --
 -- ponytail: no desync recovery. Same OS/CPU on both sides stays in
 -- sync; if it ever drifts, add a periodic checksum + host snapshot.
 local enet = require("enet")
 local socket = require("socket")
 local input = require("src.input")
+local game = require("src.game")
 
 local net = {}
 local PORT, FIND_PORT = 22122, 22123
@@ -23,9 +24,10 @@ local ACTIONS = { "up", "down", "left", "right", "attack", "dash", "start", "pau
 
 net.active = false   -- in a networked run
 net.status = nil     -- text shown on the title screen
+net.found = {}       -- LAN games heard lately: ip -> time last heard
 
-local host, peer, finder, isHost, findT
-local tick, acc, pend, mine, theirs, game
+local host, peer, finder, listener, isHost, findT
+local tick, acc, pend, mine, theirs
 
 -- A frame is one tick of one player's buttons. It travels as text and
 -- BOTH sides use the decoded text, so rounding is identical everywhere.
@@ -102,7 +104,8 @@ function net.stop(msg)
     if peer then peer:disconnect_now() end
     if host then host:destroy() end
     if finder then finder:close() end
-    host, peer, finder = nil, nil, nil
+    if listener then listener:close() end
+    host, peer, finder, listener = nil, nil, nil, nil
     local was = net.active
     net.active, net.status = false, msg
     if was then
@@ -112,30 +115,41 @@ function net.stop(msg)
     end
 end
 
-function net.host(g)
-    game = g
+function net.host()
     net.stop()
     host = enet.host_create("*:" .. PORT, 1)
     if not host then net.status = "can't host: port " .. PORT .. " busy" return end
     isHost, findT = true, 0
-    finder = socket.udp()
+    if listener then listener:close() listener = nil end
+    finder = socket.udp4()  -- udp() makes the socket lazily and options fail
     finder:setoption("broadcast", true)
     net.status = "hosting... waiting for player 2 (Esc cancels)"
 end
 
-function net.join(g, ip)
-    game = g
+function net.join(ip)
     net.stop()
     host = enet.host_create(nil, 1)
     isHost = false
-    if ip then
-        peer = host:connect(ip .. ":" .. PORT)
-        net.status = "joining " .. ip .. "..."
-    else
-        finder = socket.udp()
-        finder:settimeout(0)
-        if not finder:setsockname("*", FIND_PORT) then net.status = "can't search: port busy" return end
-        net.status = "looking for a game on the LAN... (Esc cancels)"
+    peer = host:connect(ip .. ":" .. PORT)
+    net.status = "joining " .. ip .. "... (Esc cancels)"
+end
+
+-- Title screen: listen for hosts' shouts (port is shared, so several
+-- copies on one machine can all listen).
+local function scan()
+    if not listener then
+        listener = socket.udp4()  -- udp() makes the socket lazily and options fail
+        listener:setoption("reuseaddr", true)
+        listener:settimeout(0)
+        if not listener:setsockname("*", FIND_PORT) then listener:close() listener = false end
+    end
+    while listener do
+        local msg, ip = listener:receivefrom()
+        if not msg then break end
+        if msg == "tinycrawl" then net.found[ip] = love.timer.getTime() end
+    end
+    for ip, t in pairs(net.found) do
+        if love.timer.getTime() - t > 3 then net.found[ip] = nil end
     end
 end
 
@@ -144,16 +158,13 @@ function net.busy() return host ~= nil end
 -- Called every frame instead of game.update while hosting/joining/playing.
 -- Returns false when the caller should run game.update itself (lobby).
 function net.update(dt)
-    -- host: shout; joiner: listen
-    if finder and isHost then
+    if not host then
+        if game.state == "title" then scan() end
+        return false
+    end
+    if finder then   -- host: shout
         findT = findT - dt
         if findT <= 0 then findT = 1 finder:sendto("tinycrawl", "255.255.255.255", FIND_PORT) end
-    elseif finder then
-        local msg, ip = finder:receivefrom()
-        if msg == "tinycrawl" and not peer then
-            peer = host:connect(ip .. ":" .. PORT)
-            net.status = "joining " .. ip .. "..."
-        end
     end
 
     local ev = host:service(0)
@@ -174,7 +185,7 @@ function net.update(dt)
                 if t then theirs[tonumber(t)] = decode(rest) end
             end
         elseif ev.type == "disconnect" then
-            net.stop("player 2 left")
+            net.stop(net.active and "the other player left" or "couldn't connect")
             return false
         end
         if not host then return false end
