@@ -259,10 +259,58 @@ local MENU = {
 game.menuRects = {}   -- filled by draw; touch.lua taps against it
 game.menuSel = 1
 
+-- TITLE MENU: single player, host, any LAN games heard, or type an IP.
+game.ipText, game.typing = "", false
+local function startSolo()
+    assets.jingle("start", 0.5)
+    game.newRun()
+    game.state = "play"
+    game.iris = { phase = "in", t = 0 }
+end
+local function titleMenu()
+    local net = require("src.net")
+    if net.busy() then return { { label = function() return "CANCEL" end, run = function() net.stop() end } } end
+    local m = {
+        { label = function() return "SINGLE PLAYER" end, run = startSolo },
+        { label = function() return "HOST LAN GAME" end, run = net.host },
+    }
+    local ips = {}
+    for ip in pairs(net.found) do ips[#ips + 1] = ip end
+    table.sort(ips)
+    for _, ip in ipairs(ips) do
+        m[#m + 1] = { label = function() return "JOIN " .. ip end, run = function() net.join(ip) end }
+    end
+    m[#m + 1] = { label = function()
+        if not game.typing then return "JOIN BY IP" end
+        return "IP: " .. game.ipText .. (math.floor(game.time * 2) % 2 == 0 and "_" or " ")
+    end, run = function()
+        game.typing = true
+        love.keyboard.setTextInput(true)   -- phones show their keyboard
+    end }
+    return m
+end
+local function currentMenu() return game.state == "title" and titleMenu() or MENU end
+
+local function stopTyping()
+    game.typing = false
+    if input.isMobile then love.keyboard.setTextInput(false) end
+end
+function game.typeText(t)
+    game.ipText = (game.ipText .. t:gsub("[^%d%.]", "")):sub(1, 15)
+end
+function game.typeKey(key)
+    if key == "backspace" then game.ipText = game.ipText:sub(1, -2)
+    elseif key == "escape" then stopTyping()
+    elseif key == "return" or key == "kpenter" then
+        stopTyping()
+        if game.ipText ~= "" then require("src.net").join(game.ipText) end
+    end
+end
+
 function game.menuActivate(i)
     game.menuSel = i
     assets.play("select", 0.5)
-    MENU[i].run()
+    currentMenu()[i].run()
 end
 
 function game.update(dt)
@@ -272,12 +320,13 @@ function game.update(dt)
     if game.state == "title" then
         game.room:update(dt)
         fx.update(dt)
-        if input.consume("start") then
-            assets.play("select", 0.6)
-            assets.jingle("start", 0.5)
-            game.newRun()
-            game.state = "play"
-            game.iris = { phase = "in", t = 0 }
+        local n = #titleMenu()
+        game.menuSel = util.clamp(game.menuSel, 1, n)
+        if not game.typing then
+            if input.consume("up") then game.menuSel = (game.menuSel - 2) % n + 1 end
+            if input.consume("down") then game.menuSel = game.menuSel % n + 1 end
+            local a, b = input.consume("start"), input.consume("attack")
+            if a or b then game.menuActivate(game.menuSel) end
         end
         return
     end
@@ -506,6 +555,22 @@ local function centerText(str, y, font, color)
     shadowText(str, math.floor(game.W / 2 - font:getWidth(str) / 2), y, font, color)
 end
 
+-- A column of menu buttons; remembers their rects for touch taps.
+local function drawMenu(items, y0, w, step)
+    game.menuRects = {}
+    for i, item in ipairs(items) do
+        local y = y0 + (i - 1) * step
+        local r = { x = game.W / 2 - w / 2, y = y, w = w, h = step - 3 }
+        game.menuRects[i] = r
+        local sel = i == game.menuSel and input.device ~= "touch"
+        love.graphics.setColor(0.1, 0.07, 0.14, 0.9)
+        love.graphics.rectangle("fill", r.x, r.y, r.w, r.h)
+        love.graphics.setColor(sel and { 1, 0.9, 0.5 } or { 0.45, 0.4, 0.55 })
+        love.graphics.rectangle("line", r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1)
+        centerText(item.label(), y + math.floor((step - 3) / 2) - 4, assets.font, sel and { 1, 0.9, 0.5 } or { 0.8, 0.75, 0.9 })
+    end
+end
+
 local function drawTitle()
     love.graphics.setColor(0.05, 0.03, 0.08, 0.55)
     love.graphics.rectangle("fill", 0, 0, game.W, game.H)
@@ -516,19 +581,13 @@ local function drawTitle()
     local x = math.floor(game.W / 2 - total / 2)
     for i = 1, #title do
         local ch = title:sub(i, i)
-        local y = 50 + math.floor(math.sin(game.time * 3 + i * 0.5) * 3 + 0.5)
+        local y = 24 + math.floor(math.sin(game.time * 3 + i * 0.5) * 3 + 0.5)
         shadowText(ch, x, y, font, { 1, 0.85, 0.5 })
         x = x + font:getWidth(ch)
     end
-    -- hero idling in the middle
-    local s = math.sin(game.time * 3) * 0.04
-    assets.shadow(game.W / 2, 112, 6)
-    assets.draw(assets.T.hero, game.W / 2, 112, 0, 1 + s, 1 - s)
-    if math.floor(game.time * 2) % 2 == 0 then
-        centerText("press " .. input.label("start"), 128, assets.font, { 0.9, 0.9, 1 })
-    end
+    drawMenu(titleMenu(), 56, 150, 17)
     local net = require("src.net")
-    centerText(net.status or "LAN co-op: H to host, G to join", 4, assets.font, { 0.7, 0.8, 1 })
+    if net.status then centerText(net.status, 6, assets.font, { 0.7, 0.8, 1 }) end
     local controls
     if input.device == "touch" then
         controls = { "left side: move    right side: attack, dash, swap", "tap ATTACK to auto-aim, drag it to aim yourself" }
@@ -538,9 +597,6 @@ local function drawTitle()
         controls = { "move WASD   aim MOUSE   attack CLICK", "dash R-CLICK   swap weapon WHEEL/Q" }
     else
         controls = { "move WASD   attack J   dash K", "swap weapon Q   (or use the mouse)" }
-    end
-    if #love.joystick.getJoysticks() > 0 then
-        centerText("2 players: press START on another controller in game", 139, assets.font, { 0.5, 0.7, 0.9 })
     end
     centerText(controls[1], 150, assets.font, { 0.6, 0.55, 0.7 })
     centerText(controls[2], 161, assets.font, { 0.6, 0.55, 0.7 })
@@ -651,17 +707,7 @@ function game.draw()
         love.graphics.setColor(0, 0, 0, 0.6)
         love.graphics.rectangle("fill", 0, 0, game.W, game.H)
         centerText("PAUSED", 40, assets.bigFont)
-        for i, item in ipairs(MENU) do
-            local y = 76 + (i - 1) * 20
-            local r = { x = game.W / 2 - 55, y = y, w = 110, h = 16 }
-            game.menuRects[i] = r
-            local sel = i == game.menuSel and input.device ~= "touch"
-            love.graphics.setColor(0.1, 0.07, 0.14, 0.9)
-            love.graphics.rectangle("fill", r.x, r.y, r.w, r.h)
-            love.graphics.setColor(sel and { 1, 0.9, 0.5 } or { 0.45, 0.4, 0.55 })
-            love.graphics.rectangle("line", r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1)
-            centerText(item.label(), y + 4, assets.font, sel and { 1, 0.9, 0.5 } or { 0.8, 0.75, 0.9 })
-        end
+        drawMenu(MENU, 76, 110, 20)
         if input.device ~= "touch" then
             centerText("F11  fullscreen", 164, assets.font, { 0.55, 0.5, 0.65 })
         end

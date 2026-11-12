@@ -36,7 +36,7 @@ function love.load(args)
     canvas = love.graphics.newCanvas(game.W, game.H)
     game.load()
     updateScale()
-    if args[1] == "join" then net.join(game, args[2]) end   -- love . join 192.168.1.5
+    if args[1] == "join" then net.join(args[2]) end   -- love . join 192.168.1.5
 end
 
 function love.resize()
@@ -48,7 +48,7 @@ function love.update(dt)
     -- launch everything through walls.
     dt = math.min(dt, 1 / 30)
     touch.update(dt, game)
-    if not (net.busy() and net.update(dt)) then game.update(dt) end
+    if not net.update(dt) then game.update(dt) end
     crt.update(dt)
     input.endFrame()
 end
@@ -77,11 +77,14 @@ function love.keypressed(key)
         updateScale()
         return
     end
+    if game.typing then return game.typeKey(key) end
     if key == "escape" and net.busy() then net.stop("left the LAN game") return end
-    if game.state == "title" and key == "h" then return net.host(game) end
-    if game.state == "title" and key == "g" then return net.join(game) end
     if key == "escape" and game.state == "title" then love.event.quit() end
     input.keypressed(key)
+end
+
+function love.textinput(t)
+    if game.typing then game.typeText(t) end
 end
 
 function love.gamepadpressed(js, button)
