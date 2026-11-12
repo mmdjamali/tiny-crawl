@@ -37,7 +37,6 @@ local stick = nil      -- { bx, by, x, y } base + knob position
 local aimDrag = nil    -- manual aim vector while dragging attack
 local aimHoldT = 0     -- keep the manual aim briefly after release
 touch.target = nil     -- enemy chosen by auto-aim (for the marker)
-touch.menu = {}        -- tap areas on the pause screen (filled by draw)
 
 local function toGame(x, y)
     local v = input.view
@@ -64,11 +63,10 @@ function touch.pressed(id, wx, wy, game)
     local x, y = toGame(wx, wy)
 
     if game.state == "paused" then
-        if inRect(touch.menu.crt, x, y) then
-            touch.onCrtToggle()
-        else
-            input.trigger("pause")    -- tap anywhere else to resume
+        for i, r in ipairs(game.menuRects) do
+            if inRect(r, x, y) then game.menuActivate(i) return end
         end
+        input.trigger("pause")    -- tap anywhere else to resume
         return
     elseif game.state ~= "play" then
         input.trigger("start")        -- title / game over: tap to continue
@@ -226,10 +224,7 @@ local function drawButton(b, alpha)
 end
 
 function touch.draw(game)
-    if game.state == "paused" and input.device == "touch" then
-        touch.drawPauseMenu(game)
-        return
-    end
+    if game.state == "paused" then return end   -- game.lua draws the pause menu
     if not touch.visible(game) then return end
     local p = game.player
 
@@ -301,21 +296,6 @@ function touch.draw(game)
     drawPixels(ICONS.swap, sx, sy, 0.9)
     local px, py = drawButton(buttons.pause, 0.8)
     drawPixels(ICONS.pause, px, py, 0.8)
-    love.graphics.setColor(1, 1, 1)
-end
-
--- Big tap targets on the pause screen (a keyboard user has F2).
-function touch.drawPauseMenu(game)
-    local crt = touch.crtState and touch.crtState() or false
-    local r = { x = W / 2 - 50, y = 122, w = 100, h = 16 }
-    touch.menu.crt = r
-    love.graphics.setColor(0.1, 0.07, 0.14, 0.9)
-    love.graphics.rectangle("fill", r.x, r.y, r.w, r.h)
-    love.graphics.setColor(1, 0.9, 0.5)
-    love.graphics.rectangle("line", r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1)
-    love.graphics.setFont(assets.font)
-    local label = "TV EFFECT: " .. (crt and "ON" or "OFF")
-    love.graphics.print(label, math.floor(W / 2 - assets.font:getWidth(label) / 2), r.y + 4)
     love.graphics.setColor(1, 1, 1)
 end
 

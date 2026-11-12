@@ -33,8 +33,6 @@ function love.load()
     assets.load()
     crt.load()
     canvas = love.graphics.newCanvas(game.W, game.H)
-    touch.onCrtToggle = crt.toggle
-    touch.crtState = function() return crt.enabled end
     game.load()
     updateScale()
 end

@@ -13,6 +13,7 @@ local Hud = require("src.hud")
 local touch = require("src.touch")
 local Boss = require("src.boss")
 local shots = require("src.shots")
+local crt = require("src.crt")
 
 local game = {}
 
@@ -170,6 +171,37 @@ local function removeDead(list)
     end
 end
 
+-- PAUSE MENU: rows are picked with up/down + attack/start, or tapped.
+local function setPaused(on)
+    game.state = on and "paused" or "play"
+    game.menuSel = 1
+    input.buffer = {}   -- drop stale presses so the menu doesn't jump
+    assets.play("select", 0.4)
+end
+
+local MENU = {
+    { label = function() return "RESUME" end, run = function() setPaused(false) end },
+    { label = function() return "TV EFFECT: " .. (crt.enabled and "ON" or "OFF") end, run = crt.toggle },
+    { label = function() return "RESTART RUN" end, run = function()
+        game.newRun()
+        game.state = "play"
+        game.iris = { phase = "in", t = 0 }
+    end },
+    { label = function() return "QUIT TO TITLE" end, run = function()
+        game.state = "title"
+        game.newRun()
+        game.room.props = {}
+    end },
+}
+game.menuRects = {}   -- filled by draw; touch.lua taps against it
+game.menuSel = 1
+
+function game.menuActivate(i)
+    game.menuSel = i
+    assets.play("select", 0.5)
+    MENU[i].run()
+end
+
 function game.update(dt)
     game.time = game.time + dt
     input.update(dt)
@@ -190,14 +222,21 @@ function game.update(dt)
     -- pause / unpause (Esc, P, or START on a controller)
     if input.consume("pause") then
         if game.state == "play" then
-            game.state = "paused"
-            assets.play("select", 0.4)
+            setPaused(true)
         elseif game.state == "paused" then
-            game.state = "play"
-            assets.play("select", 0.4)
+            setPaused(false)
         end
     end
-    if game.state == "paused" then return end
+    if game.state == "paused" then
+        if input.consume("up") then game.menuSel = (game.menuSel - 2) % #MENU + 1 end
+        if input.consume("down") then game.menuSel = game.menuSel % #MENU + 1 end
+        -- Space/click fire both "start" and "attack": consume both or it toggles twice
+        local a, b = input.consume("start"), input.consume("attack")
+        if a or b then
+            game.menuActivate(game.menuSel)
+        end
+        return
+    end
 
     if game.state == "dead" and input.consume("start") then
         assets.play("select", 0.6)
@@ -296,7 +335,7 @@ function game.update(dt)
 end
 
 function game.onControllerLost()
-    if game.state == "play" then game.state = "paused" end
+    if game.state == "play" then setPaused(true) end
 end
 
 ------------------------------------------------------------------------
@@ -523,10 +562,20 @@ function game.draw()
     if game.state == "paused" then
         love.graphics.setColor(0, 0, 0, 0.6)
         love.graphics.rectangle("fill", 0, 0, game.W, game.H)
-        centerText("PAUSED", 80, assets.bigFont)
-        centerText(input.label("pause"):lower() .. " to resume", 104, assets.font, { 0.7, 0.7, 0.8 })
+        centerText("PAUSED", 40, assets.bigFont)
+        for i, item in ipairs(MENU) do
+            local y = 76 + (i - 1) * 20
+            local r = { x = game.W / 2 - 55, y = y, w = 110, h = 16 }
+            game.menuRects[i] = r
+            local sel = i == game.menuSel and input.device ~= "touch"
+            love.graphics.setColor(0.1, 0.07, 0.14, 0.9)
+            love.graphics.rectangle("fill", r.x, r.y, r.w, r.h)
+            love.graphics.setColor(sel and { 1, 0.9, 0.5 } or { 0.45, 0.4, 0.55 })
+            love.graphics.rectangle("line", r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1)
+            centerText(item.label(), y + 4, assets.font, sel and { 1, 0.9, 0.5 } or { 0.8, 0.75, 0.9 })
+        end
         if input.device ~= "touch" then
-            centerText("F2  old TV effect      F11  fullscreen", 150, assets.font, { 0.55, 0.5, 0.65 })
+            centerText("F11  fullscreen", 164, assets.font, { 0.55, 0.5, 0.65 })
         end
     elseif game.state == "dead" then
         love.graphics.setColor(0.05, 0, 0.03, 0.7)
