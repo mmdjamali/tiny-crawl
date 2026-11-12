@@ -703,6 +703,9 @@ function game.draw()
         love.graphics.setColor(1, 1, 1)
     end
 
+    if require("src.net").waiting then
+        centerText("waiting for the other player...", 80, assets.font, { 1, 0.9, 0.5 })
+    end
     if game.state == "paused" then
         love.graphics.setColor(0, 0, 0, 0.6)
         love.graphics.rectangle("fill", 0, 0, game.W, game.H)

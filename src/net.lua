@@ -28,6 +28,8 @@ net.found = {}       -- LAN games heard lately: ip -> time last heard
 
 local host, peer, finder, listener, isHost, findT
 local tick, acc, pend, mine, theirs
+local waitT = 0      -- how long we've been stuck waiting for the other side
+local GIVE_UP = 8    -- seconds of silence before dropping the game
 
 -- A frame is one tick of one player's buttons. It travels as text and
 -- BOTH sides use the decoded text, so rounding is identical everywhere.
@@ -89,7 +91,7 @@ end
 
 local function begin(seed)
     net.active, net.status = true, nil
-    tick, acc, pend, mine, theirs = 0, 0, {}, {}, {}
+    tick, acc, pend, mine, theirs, waitT = 0, 0, {}, {}, {}, 0
     for t = 0, DELAY - 1 do mine[t], theirs[t] = decode(EMPTY), decode(EMPTY) end
     net.ctl = { controller(isHost), controller(not isHost) }
     input.p2, input.p2pad = nil, nil
@@ -107,7 +109,7 @@ function net.stop(msg)
     if listener then listener:close() end
     host, peer, finder, listener = nil, nil, nil, nil
     local was = net.active
-    net.active, net.status = false, msg
+    net.active, net.status, net.waiting = false, msg, false
     if was then
         game.state = "title"
         game.newRun()
@@ -195,6 +197,7 @@ function net.update(dt)
 
     for a in pairs(input.pressed) do pend[a] = true end
     acc = math.min(acc + dt, STEP * 8)
+    local stalled = false
     while acc >= STEP do
         local ahead = tick + DELAY
         if not mine[ahead] then
@@ -202,7 +205,7 @@ function net.update(dt)
             mine[ahead] = decode(s)
             peer:send(ahead .. "|" .. s)
         end
-        if not theirs[tick] then break end   -- wait for the other side
+        if not theirs[tick] then stalled = true break end   -- wait for the other side
         local a, b = mine[tick], theirs[tick]
         if not isHost then a, b = b, a end   -- player 1 is always the host
         net.ctl[1].apply(a)
@@ -212,6 +215,10 @@ function net.update(dt)
         if not net.active then break end
         tick, acc = tick + 1, acc - STEP
     end
+    -- A phone in the background stops sending without saying goodbye.
+    waitT = stalled and waitT + dt or 0
+    net.waiting = waitT > 0.5
+    if waitT > GIVE_UP then net.stop("the other player stopped responding") end
     return true
 end
 
