@@ -28,6 +28,13 @@ they return with more health. Each boss gets angry at half health. Dash through
 shockwaves, hide behind tombstones, and slash orbs with the sword to destroy them.
 A red glow behind the door means a boss is next.
 
+**Two players:** during a run, press START on a second gamepad to join (any gamepad
+works if player 1 is on keyboard and mouse). Both play on the same screen and share gold.
+Each player has their own hearts, weapon and arrows, and monsters chase whoever is
+closest. A fallen player gets back up in the next room, and the run ends only when both
+are down. Bosses have 50% more health with two players. Unplugging player 2's
+controller makes them leave.
+
 The game switches between these automatically, based on what you last touched.
 On-screen prompts change to match, and the controller rumbles on hits.
 
