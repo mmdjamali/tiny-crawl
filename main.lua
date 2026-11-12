@@ -79,12 +79,12 @@ function love.keypressed(key)
     input.keypressed(key)
 end
 
-function love.gamepadpressed(_, button)
-    input.gamepadpressed(button)
+function love.gamepadpressed(js, button)
+    input.gamepadpressed(js, button)
 end
 
-function love.gamepadaxis(_, axis, value)
-    input.gamepadaxis(axis, value)
+function love.gamepadaxis(js, axis, value)
+    input.gamepadaxis(js, axis, value)
 end
 
 -- On phones, LÖVE also reports each touch as a mouse click
@@ -115,7 +115,8 @@ function love.mousemoved(_, _, dx, dy, istouch)
     input.mousemoved(dx, dy)
 end
 
--- Pause automatically if the controller is unplugged mid-game.
-function love.joystickremoved()
-    game.onControllerLost()
+-- Pause automatically if the controller is unplugged mid-game
+-- (player 2's controller instead makes player 2 leave).
+function love.joystickremoved(js)
+    game.onControllerLost(js)
 end
