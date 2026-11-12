@@ -45,7 +45,7 @@ function Pickup:update(dt, game)
         self.vx, self.vy = self.vx * f, self.vy * f
     end
 
-    local p = game.player
+    local p = game.target(self.x, self.y)   -- coins fly to whoever is closest
     local d = util.dist(self.x, self.y, p.x, p.y)
     if self.kind == "coin" and self.age > 0.4 and d < 40 and not p.dead then
         -- MAGNET: coins accelerate toward the player
@@ -69,7 +69,7 @@ function Pickup:update(dt, game)
             assets.play("heal", 0.5, 0.05)
             fx.text(p.x, p.y - 22, "+1", { 1, 0.4, 0.45 })
             fx.ring(p.x, p.y, 18, 0.4, { 1, 0.4, 0.45 })
-            game.hud:onHeal()
+            p.hud:onHeal()
         end
     end
 end
@@ -142,7 +142,7 @@ function Chest:update(dt, game)
             end
         end
     elseif self.state == "closed" then
-        local p = game.player
+        local p = game.target(self.x, self.y)
         if util.dist(self.x, self.y, p.x, p.y) < 13 then
             self.state, self.timer = "wiggle", 0
             assets.play("chest", 0.7)

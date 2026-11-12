@@ -140,7 +140,7 @@ function Boss:wind(t) return self.rage and t * 0.7 or t end
 local start = {}
 
 function start.charge(self, game)
-    self.chargeX, self.chargeY = self:aimAt(game.player)
+    self.chargeX, self.chargeY = self:aimAt(game.target(self.x, self.y))
     setState(self, "chargeWind", self:wind(0.8))
     self.squash.target = 0.6
     assets.play("roarShort", 0.45, 0.1)
@@ -159,7 +159,7 @@ function start.volley(self, game)
 end
 
 function start.scuttle(self, game)
-    local nx, ny = self:aimAt(game.player)
+    local nx, ny = self:aimAt(game.target(self.x, self.y))
     local side = util.choose({ -1, 1 })
     self.chargeX, self.chargeY = -ny * side, nx * side   -- sideways, like a crab!
     setState(self, "scuttle", 0.9)
@@ -199,7 +199,7 @@ function Boss:update(dt, game)
 
     if self.dyingT then return self:updateDying(dt, game) end
 
-    local p = game.player
+    local p = game.target(self.x, self.y)
     local room = game.room
     if math.abs(p.x - self.x) > 3 and self.state ~= "charging" and self.state ~= "scuttle" then
         self.face = util.sign(p.x - self.x)
@@ -457,22 +457,25 @@ function Boss:update(dt, game)
     end
 
     -- touching it hurts
-    if not self.hidden and self.z < 10 and util.dist(self.x, self.y, p.x, p.y) < self.hw + 5 then
-        p:hurt(self.x, self.y, game)
+    for _, q in ipairs(game.players) do
+        if not self.hidden and self.z < 10 and util.dist(self.x, self.y, q.x, q.y) < self.hw + 5 then
+            q:hurt(self.x, self.y, game)
+        end
     end
 end
 
 -- Shockwaves: rings on the floor that grow outward. Dash through them!
 -- The floor is seen at an angle, so rings are squashed ellipses (0.6).
 function Boss:updateHazards(dt, game)
-    local p = game.player
     for i = #self.hazards, 1, -1 do
         local h = self.hazards[i]
         h.r = h.r + h.speed * dt
         h.speed = h.speed * math.exp(-0.6 * dt)
-        local dx, dy = p.x - h.x, (p.y - h.y) / 0.6
-        if math.abs(math.sqrt(dx * dx + dy * dy) - h.r) < 5 and not p.dead then
-            p:hurt(h.x, h.y, game)
+        for _, p in ipairs(game.players) do
+            local dx, dy = p.x - h.x, (p.y - h.y) / 0.6
+            if math.abs(math.sqrt(dx * dx + dy * dy) - h.r) < 5 and not p.dead then
+                p:hurt(h.x, h.y, game)
+            end
         end
         -- crumbs of stone kicked up along the ring
         if love.math.random() < dt * 30 then

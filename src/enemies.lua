@@ -133,7 +133,7 @@ function Enemy:update(dt, game)
         return
     end
 
-    behaviors[self.kind](self, dt, game.player)
+    behaviors[self.kind](self, dt, game.target(self.x, self.y))
 
     -- knockback fades out quickly
     local k = math.exp(-10 * dt)
@@ -151,10 +151,11 @@ function Enemy:update(dt, game)
     end
     if math.abs(self.vx) > 5 then self.face = util.sign(self.vx) end
 
-    -- touching the player hurts them
-    local p = game.player
-    if self.z < 10 and util.dist(self.x, self.y, p.x, p.y) < self.hw + 5 then
-        p:hurt(self.x, self.y, game)
+    -- touching a player hurts them
+    for _, p in ipairs(game.players) do
+        if self.z < 10 and util.dist(self.x, self.y, p.x, p.y) < self.hw + 5 then
+            p:hurt(self.x, self.y, game)
+        end
     end
 end
 

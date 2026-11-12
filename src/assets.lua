@@ -20,7 +20,7 @@ assets.T = {
     barrel = 82, crate = 63, tomb = 65, cross = 64,
     chest = 89, chestOpen = 91,
     -- characters
-    hero = 96,
+    hero = 96, hero2 = 99,
     slime = 108, bat = 120, ghost = 121, spider = 122,
     -- items
     sword = 104, potion = 115,

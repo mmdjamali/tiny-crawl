@@ -60,11 +60,12 @@ function Shot:update(dt, game)
             color = self.colors[2], drag = 6 })
     end
 
-    local p = game.player
-    if not p.dead and util.dist(self.x, self.y, p.x, p.y) < 6 then
-        if p.invuln <= 0 and not p:isDashing() then
-            p:hurt(self.x - self.dirX * 4, self.y - self.dirY * 4, game)
-            self:pop()
+    for _, p in ipairs(game.players) do
+        if not p.dead and not self.dead and util.dist(self.x, self.y, p.x, p.y) < 6 then
+            if p.invuln <= 0 and not p:isDashing() then
+                p:hurt(self.x - self.dirX * 4, self.y - self.dirY * 4, game)
+                self:pop()
+            end
         end
     end
 end

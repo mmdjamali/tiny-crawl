@@ -80,6 +80,7 @@ function love.keypressed(key)
 end
 
 function love.gamepadpressed(js, button)
+    if game.tryJoin(js, button) then return end   -- a second controller pressed START
     input.gamepadpressed(js, button)
 end
 
