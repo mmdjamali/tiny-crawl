@@ -124,6 +124,12 @@ function love.mousemoved(_, _, dx, dy, istouch)
     input.mousemoved(dx, dy)
 end
 
+-- A phone app sent to the background stops running: leave the LAN game
+-- cleanly so the other side isn't left waiting.
+function love.focus(f)
+    if not f and input.isMobile and net.active then net.stop("left the LAN game") end
+end
+
 -- Pause automatically if the controller is unplugged mid-game
 -- (player 2's controller instead makes player 2 leave).
 function love.joystickremoved(js)
