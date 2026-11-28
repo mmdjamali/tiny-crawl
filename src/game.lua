@@ -307,6 +307,21 @@ function game.typeKey(key)
     end
 end
 
+-- Mouse over a menu row selects it. Returns false if the mouse is in use
+-- but not over any row, so a click on empty space does nothing (keys
+-- still work: the caller only checks this while the button is held).
+local function mouseMenu()
+    if input.mode ~= "mouse" then return true end
+    for i, r in ipairs(game.menuRects) do
+        local mx, my = input.mouseX, input.mouseY
+        if mx >= r.x and mx < r.x + r.w and my >= r.y and my < r.y + r.h then
+            game.menuSel = i
+            return true
+        end
+    end
+    return false
+end
+
 function game.menuActivate(i)
     game.menuSel = i
     assets.play("select", 0.5)
@@ -325,8 +340,9 @@ function game.update(dt)
         if not game.typing then
             if input.consume("up") then game.menuSel = (game.menuSel - 2) % n + 1 end
             if input.consume("down") then game.menuSel = game.menuSel % n + 1 end
+            local onRow = mouseMenu()
             local a, b = input.consume("start"), input.consume("attack")
-            if a or b then game.menuActivate(game.menuSel) end
+            if (a or b) and (onRow or not love.mouse.isDown(1)) then game.menuActivate(game.menuSel) end
         end
         return
     end
@@ -344,8 +360,9 @@ function game.update(dt)
         if input.consume("up") then game.menuSel = (game.menuSel - 2) % #MENU + 1 end
         if input.consume("down") then game.menuSel = game.menuSel % #MENU + 1 end
         -- Space/click fire both "start" and "attack": consume both or it toggles twice
+        local onRow = mouseMenu()
         local a, b = input.consume("start"), input.consume("attack")
-        if a or b then
+        if (a or b) and (onRow or not love.mouse.isDown(1)) then
             game.menuActivate(game.menuSel)
         end
         return
