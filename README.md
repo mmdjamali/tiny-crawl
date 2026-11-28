@@ -89,3 +89,6 @@ gets the game's own icon.
 ### macOS
 
 `python3 tools/build_mac.py` creates `build/TinyCrawl-macOS.zip`, a macOS app (unsigned: right-click, then Open the first time).
+
+## License
+Code: [MIT](LICENSE). Kenney art and sounds: [CC0](assets/LICENSE-kenney.txt).
