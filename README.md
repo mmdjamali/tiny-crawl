@@ -13,6 +13,8 @@
 A tiny top-down pixel-art dungeon crawler made with [LÖVE](https://love2d.org).
 Clear each room, open the chest, and take the door down to the next floor.
 
+<p align="center"><img width="800" src="./.github/screenshot.png" alt="Floor 4: the knight facing ghosts, spiders and a bat in a torch-lit room"/></p>
+
 ## ✨ Features
 
 - 🗡️ **Sword and bow**, with a dash that dodges damage
