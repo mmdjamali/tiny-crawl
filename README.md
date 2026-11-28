@@ -73,8 +73,18 @@ DASH, SWAP and PAUSE. The pause screen has a TV-effect toggle.
 ### Android
 `python3 tools/build_android.py` makes `build/TinyCrawl.love` (open it with the
 "LÖVE for Android" app for a quick test) and, if Java 17 is available, a real
-`build/TinyCrawl-android.apk` made from LÖVE's official embed APK. See the top of
-the script for the tools it expects in `build/cache`.
+`build/TinyCrawl-android.apk` made from LÖVE's official embed APK.
+
+For the APK, download these into `build/cache` first and rename them as shown:
+
+| Save as | From |
+|---|---|
+| `tools/apktool.jar` | [Apktool releases](https://github.com/iBotPeaches/Apktool/releases) |
+| `tools/uber-apk-signer.jar` | [uber-apk-signer releases](https://github.com/patrickfav/uber-apk-signer/releases) |
+| `love-android/love-embed.apk` | embed APK from [love-android releases](https://github.com/love2d/love-android/releases) (11.5) |
+
+The APK is signed with a test key. With Pillow installed (`pip install pillow`) it
+gets the game's own icon.
 
 ### macOS
 
