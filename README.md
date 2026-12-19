@@ -80,6 +80,7 @@ On-screen prompts change to match, and the controller rumbles on hits.
 - `src/game.lua`: game states, room flow, y-sorting, lighting, iris transition
 - `src/endless.lua`: endless mode: the clock, monster waves, chests. Its tuning numbers are at the top
 - `src/island.lua`: hex island: hexagon math, biomes, ground that cracks, falls and rises
+- `src/biomeart.lua`: desert and snow pictures, drawn in code
 - `src/player.lua`: movement, sword swing, dash, waddle/squash animation
 - `src/enemies.lua`: monster types (slime, bat, spider, ghost) and their behaviors
 - `src/path.lua`: how monsters find their way around trees and logs

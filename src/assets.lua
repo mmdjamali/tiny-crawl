@@ -6,6 +6,7 @@ assets.TILE = 16
 -- Tile numbers inside assets/dungeon.png (12 columns x 11 rows, counted
 -- left-to-right, top-to-bottom starting at 0). Naming them keeps the
 -- rest of the code readable.
+local biomeart = require("src.biomeart")
 assets.T = {
     -- walls
     wallTL = 1, wallT = 2, wallTR = 3,
@@ -35,6 +36,8 @@ assets.T = {
     dirt = 212,   -- top-left of a 3x3 dirt patch (rows are 12 apart)
 }
 
+for name, id in pairs(biomeart.ids) do assets.T[name] = id end    -- desert and snow, from 400 up
+
 function assets.load()
     -- Sprite sheet + one "quad" (a rectangle inside the image) per tile.
     assets.sheet = love.graphics.newImage("assets/dungeon.png")
@@ -50,6 +53,10 @@ function assets.load()
         local cx, cy = i % 12, math.floor(i / 12)
         assets.quads[200 + i] = love.graphics.newQuad(cx * 16, cy * 16, 16, 16, assets.townSheet:getDimensions())
     end
+
+    local biomeQuads
+    assets.biomeSheet, biomeQuads = biomeart.make(love.image.newImageData("assets/dungeon.png"), love.image.newImageData("assets/town.png"))
+    for id, quad in pairs(biomeQuads) do assets.quads[id] = quad end
 
     -- What you see behind everything: deep forest shade.
     assets.voidColor = { 0.1, 0.16, 0.13 }
@@ -549,7 +556,9 @@ function assets.jingle(name, volume)
 end
 
 -- Which image a tile number lives in.
-function assets.sheetFor(id) return id >= 200 and assets.townSheet or assets.sheet end
+function assets.sheetFor(id)
+    return id >= 400 and assets.biomeSheet or id >= 200 and assets.townSheet or assets.sheet
+end
 
 -- Draw a tile. By default its origin is the bottom-center, which is where
 -- a character's feet are. Scaling then squashes "into the floor".
