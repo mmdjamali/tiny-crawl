@@ -16,6 +16,13 @@ Enemy.types = {
     bat    = { tile = T.bat,    hp = 1, hw = 4, hh = 3, colors = { { 0.55, 0.35, 0.3 }, { 0.35, 0.2, 0.2 } }, gold = 1, flying = true },
     spider = { tile = T.spider, hp = 2, hw = 5, hh = 3, colors = { { 0.6, 0.2, 0.25 }, { 0.3, 0.1, 0.15 } }, gold = 2 },
     ghost  = { tile = T.ghost,  hp = 3, hw = 5, hh = 3, colors = { { 0.9, 0.9, 1 }, { 0.6, 0.65, 0.8 } }, gold = 3, flying = true },
+    -- SWAMP versions: same brain as a normal monster, different looks.
+    -- ooze: breaks into two little ones when it dies
+    ooze   = { brain = "slime", tile = T.slime, tint = { 1, 0.72, 0.35 }, hp = 3, hw = 5, hh = 3, splits = true,
+        colors = { { 0.4, 0.6, 0.2 }, { 0.25, 0.4, 0.15 } }, gold = 1 },
+    rat    = { brain = "spider", tile = 123, hp = 2, hw = 5, hh = 3, colors = { { 0.6, 0.4, 0.3 }, { 0.35, 0.2, 0.15 } }, gold = 2 },
+    wisp   = { brain = "ghost", tile = T.ghost, tint = { 0.5, 1, 0.6 }, hp = 2, hw = 5, hh = 3,
+        colors = { { 0.6, 1, 0.6 }, { 0.3, 0.7, 0.4 } }, gold = 2, flying = true },
 }
 
 local SPAWN_TIME = 0.7
@@ -27,13 +34,15 @@ function Enemy.new(kind, x, y, depth)
     depth = depth or 1
     local def = Enemy.types[kind]
     local self = setmetatable({}, Enemy)
-    self.kind, self.def = kind, def
+    self.kind, self.def = def.brain or kind, def
+    self.type, self.scale = kind, 1
     self.x, self.y = x, y
     self.z = def.flying and 8 or 0
     self.vx, self.vy, self.vz = 0, 0, 0
     self.kx, self.ky = 0, 0         -- knockback velocity
     self.hw, self.hh = def.hw, def.hh
     self.hp = math.floor(def.hp * (1 + 0.15 * (depth - 1)) + 0.02 * depth * depth)
+    self.maxHp = self.hp
     self.speedMul = math.min(1.4, 1 + 0.02 * (depth - 1))
     self.flash = 0
     self.squash = util.spring(0, 380, 12)
@@ -247,6 +256,15 @@ function Enemy:die(game)
     fx.ring(self.x, self.y, 20, 0.35)
     assets.play("kill", 0.7, 0.15)
     game:onEnemyKilled(self, cx, cy)
+    if self.def.splits and self.scale == 1 then
+        for side = -1, 1, 2 do
+            local e = Enemy.new(self.type, self.x, self.y)
+            e.hp, e.speedMul = math.max(1, math.floor(self.maxHp * 0.35)), self.speedMul
+            e.scale, e.hw, e.hh = 0.65, 3, 2
+            e.spawnT, e.kx = SPAWN_TIME, side * 130
+            table.insert(game.enemies, e)
+        end
+    end
 end
 
 function Enemy:collectDrawables(list)
@@ -286,7 +304,9 @@ function Enemy:draw()
 
     local alpha = 1
     if self.kind == "ghost" then alpha = 0.55 + math.sin(self.t * 3) * 0.25 end
-    love.graphics.setColor(1, 1, 1, alpha)
+    local tint = self.def.tint
+    if tint then love.graphics.setColor(tint[1], tint[2], tint[3], alpha) else love.graphics.setColor(1, 1, 1, alpha) end
+    sx, sy = sx * self.scale, sy * self.scale
     local flash = (self.flash > 0 or self.dyingT) and 1 or 0
     assets.drawFlash(flash, self.def.tile, x, math.floor(y - self.z + 0.5), r, sx, sy)
     love.graphics.setColor(1, 1, 1, 1)
