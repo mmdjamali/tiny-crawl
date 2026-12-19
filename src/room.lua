@@ -24,6 +24,8 @@ local function newProp(kind, cx, cy)
     }
 end
 
+Room.newProp = newProp          -- island.lua uses it too
+
 -- opts.boss = true builds a boss arena: a big dirt circle at dusk with
 -- four trees to hide behind.
 -- opts.endless = { w, h } builds one big forest with no way out.
@@ -447,13 +449,17 @@ end
 
 function Room:drawDecor(d)
     local s = d.squash.x * 0.5
+    if d.tint then love.graphics.setColor(d.tint) end
     assets.draw(d.tile, d.x, d.y + 1, 0, 1 + s, 1 - s, 8, 16, self:wind(d.x, d.y) * 2)
+    love.graphics.setColor(1, 1, 1)
 end
 
 function Room:drawProp(p)
     local s = p.squash.x * 0.15
     local sx = p.shake > 0 and math.floor(math.sin(p.shake * 120) * 1.5 + 0.5) or 0
+    if p.tint then love.graphics.setColor(p.tint) end
     assets.drawFlash(p.flash > 0 and 1 or 0, p.tile, p.x + sx, p.y + 1, 0, 1 + s, 1 - s)
+    love.graphics.setColor(1, 1, 1)
 end
 
 -- Positions that should glow in the lighting pass.

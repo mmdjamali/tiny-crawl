@@ -4,6 +4,8 @@
 -- Difficulty follows the CLOCK, not how strong you are. That way a lucky
 -- power really does put you ahead, until the forest catches up.
 --
+-- The HEX ISLAND mode uses this file too (E.island); its ground is in island.lua.
+--
 -- Everything you might want to tune is in the block right below.
 local assets = require("src.assets")
 local util = require("src.util")
@@ -41,16 +43,18 @@ end
 -- New monsters per second.
 function endless.rate(t) return 0.7 + t / 60 * 0.3 end
 
-local SAVE = "best.txt"
-endless.best = 0                     -- longest run so far, in seconds
+local SAVES = { endless = "best.txt", island = "best_island.txt" }
+endless.best = { endless = 0, island = 0 }      -- longest run in each mode, in seconds
 
 function endless.load()
-    local ok, data = pcall(love.filesystem.read, SAVE)
-    endless.best = ok and tonumber(data) or 0
+    for mode, file in pairs(SAVES) do
+        local ok, data = pcall(love.filesystem.read, file)
+        endless.best[mode] = ok and tonumber(data) or 0
+    end
 end
 
-function endless.new()
-    return { t = 0, kills = 0, owed = 0, bosses = 0, nextBoss = BOSS_EVERY, nextSwarm = SWARM_EVERY,
+function endless.new(island)
+    return { island = island, t = 0, kills = 0, owed = 0, bosses = 0, nextBoss = BOSS_EVERY, nextSwarm = SWARM_EVERY,
         chestT = 0, propT = 0, record = false }
 end
 
@@ -58,24 +62,28 @@ function endless.clock(t) return string.format("%d:%02d", math.floor(t / 60), ma
 
 -- A free spot just outside the screen, so monsters walk into view.
 -- side: 1 left, 2 right, 3 top, 4 bottom (or nil for any)
-function endless.spot(game, side)
+function endless.spot(game, side, flying)
     local room = game.room
     local v = room.view
+    flying = flying and room.island             -- flyers can come in over the dark
     for _ = 1, 30 do
         local s, out = side or love.math.random(4), util.rand(14, 40)
         local x, y = v.x + util.rand(0, game.W), v.y + util.rand(0, game.H)
         if s == 1 then x = v.x - out elseif s == 2 then x = v.x + game.W + out
         elseif s == 3 then y = v.y - out else y = v.y + game.H + out end
-        if x > 24 and x < room.W * 16 - 24 and y > 42 and y < room.H * 16 - 24 and not room:boxHits(x, y, 6, 4) then
+        if x > 24 and x < room.W * 16 - 24 and y > 42 and y < room.H * 16 - 24 and (flying or not room:boxHits(x, y, 6, 4)) then
             return x, y
         end
     end
+    -- no ground just outside the screen? Then anywhere that isn't too close
+    if room.island then return room:randomFloor(game.player.x, game.player.y, 100, 300) end
 end
 
 local function spawn(game, kind, side)
     if #game.enemies >= MAX_ENEMIES then return end
-    local x, y = endless.spot(game, side)
+    local x, y = endless.spot(game, side, Enemy.types[kind].flying)
     if not x then return end
+    if game.room.island then kind = game.room:localKind(kind, x, y) end
     table.insert(game.enemies, Enemy.new(kind, x, y, endless.threat(game.endless.t)))
 end
 
@@ -103,7 +111,7 @@ local function updateMonsters(E, dt, game, bossAlive)
     -- ran away from it? It finds a way around and shows up ahead of you
     for _, e in ipairs(game.enemies) do
         if not e.isBoss and not e.dyingT and util.dist(e.x, e.y, game.player.x, game.player.y) > 290 then
-            local x, y = endless.spot(game)
+            local x, y = endless.spot(game, nil, e.def.flying)
             if x then e.x, e.y = x, y end
         end
     end
@@ -142,7 +150,11 @@ end
 local function updateWorld(E, dt, game)
     local p, room = game.player, game.room
     for _, a in ipairs(game.arrows) do      -- arrows you left behind come back by themselves
-        if a.state ~= "flying" and not a.dead and (a.t > 10 or (a.t > 2 and not game.visible(a.x, a.y))) then
+        local lost
+        if a.state == "flying" then lost = room.island and not game.visible(a.x, a.y)
+        else lost = a.t > 10 or (a.t > 2 and not game.visible(a.x, a.y)) or (room.island and not room:cellAt(a.x, a.y)) end
+        if lost and a.magic then a.dead = true
+        elseif lost and not a.dead then
             a.dead = true
             p.arrows = p.arrows + 1
             p.hud:onArrows()
@@ -173,21 +185,22 @@ function endless.update(dt, game)
         E.noteT = E.noteT - dt
         if E.noteT <= 0 then E.note, E.noteT = nil, nil end
     end
+    if E.island then game.room:tick(dt, game) end
     if game.allDead() then return end       -- the clock stops when you do
     E.t = E.t + dt
     local bossAlive = game.boss and not (game.boss.dead and (game.boss.goneT or 0) > 1)
-    updateBoss(E, game, bossAlive)
+    if E.island then E.nextBoss = math.huge else updateBoss(E, game, bossAlive) end     -- no bosses on the island yet
     updateMonsters(E, dt, game, bossAlive)
-    updateChests(E, dt, game)
+    if not E.island then updateChests(E, dt, game) end                                   -- island chests rise with the ground
     updateWorld(E, dt, game)
 end
 
 -- Game over: was that your longest run?
 function endless.finish(game)
     local E = game.endless
-    if E.t <= endless.best then return end
-    E.record, endless.best = true, E.t
-    pcall(love.filesystem.write, SAVE, tostring(E.t))
+    if E.t <= endless.best[game.mode] then return end
+    E.record, endless.best[game.mode] = true, E.t
+    pcall(love.filesystem.write, SAVES[game.mode], tostring(E.t))
 end
 
 -- Little arrows at the edge of the screen that point at things you can't see.
@@ -195,7 +208,7 @@ local function pointer(game, x, y, color)
     local sx, sy = game.OX + x, game.OY + y - 6
     if sx > 4 and sx < game.W - 4 and sy > 18 and sy < game.H - 4 then return end
     local a = math.atan2(sy - game.H / 2, sx - game.W / 2)
-    local px, py = util.clamp(sx, 9, game.W - 9), util.clamp(sy, 26, game.H - 9)
+    local px, py = util.clamp(sx, 9, game.W - 9), util.clamp(sy, math.abs(sx - game.W / 2) < 75 and 60 or 26, game.H - 9)      -- not over the clock
     local bob = math.sin(game.time * 6) * 1.5
     px, py = px + math.cos(a) * bob, py + math.sin(a) * bob
     for _, k in ipairs({ { 7, { 0.06, 0.04, 0.08 } }, { 5, color } }) do
@@ -209,11 +222,14 @@ end
 
 function endless.drawPointers(game)
     for _, c in ipairs(game.chests) do
-        if c.state == "closed" then
+        -- the island has chests everywhere, so there only the ones you can open
+        if c.state == "closed" and (not game.room.island or not c.cost or game.gold >= c.cost) then
             local can = not c.cost or game.gold >= c.cost
             pointer(game, c.x, c.y, can and { 1, 0.85, 0.3 } or { 0.5, 0.45, 0.4 })
         end
     end
+    local safe = game.room.escape                  -- green: ground that will hold
+    if safe then pointer(game, safe.x, safe.y, { 0.4, 1, 0.5 }) end
     if game.boss and not game.boss.dead then pointer(game, game.boss.x, game.boss.y, { 1, 0.3, 0.25 }) end
 end
 

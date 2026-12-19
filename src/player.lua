@@ -330,6 +330,24 @@ function Player:hurt(fromX, fromY, game)
     end
 end
 
+-- The ground fell away under you (hex island): back on your feet at (x, y).
+function Player:fallInto(x, y, damage, game)
+    self.hp = math.max(0, self.hp - damage)
+    self.x, self.y = x, y
+    self.vx, self.vy, self.dashT = 0, 0, 0
+    self.invuln, self.flash = 1.5, 0.12
+    self:cancelDraw()
+    self.squash.v = self.squash.v + 14
+    fx.shake(0.6)
+    fx.text(x, y - 24, "-" .. damage, { 1, 0.4, 0.4 })
+    fx.ring(x, y, 24, 0.4, { 1, 0.5, 0.4 })
+    fx.dust(x, y, 8, 35)
+    self.ctl.rumble(0.8, 0.3)
+    assets.play("hurt", 0.8)
+    self.hud:onHurt()
+    if self.hp <= 0 and not powers.revive(game, self) then self.dead = true end
+end
+
 function Player:heal(amount)
     if self.hp >= self.maxHp then return false end
     self.hp = math.min(self.maxHp, self.hp + amount)

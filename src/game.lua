@@ -18,12 +18,13 @@ local powers = require("src.powers")
 local roulette = require("src.roulette")
 local powermenu = require("src.powermenu")
 local endless = require("src.endless")
+local Island = require("src.island")
 
 local game = {}
 
 game.W, game.H = 320, 180                  -- virtual resolution
 game.OX, game.OY = 16, 18                  -- where the room is drawn on screen (the camera moves it)
-game.mode = "forest"                       -- or "endless"
+game.mode = "forest"                       -- or "endless" or "island"
 local IRIS_TIME = 0.45
 local BOSS_EVERY = 5                       -- a boss guards every 5th floor
 local BANNER_TIME = 2.6
@@ -50,7 +51,7 @@ function game.newRun()
     game.chestQueue, game.roulette = {}, nil
     game.deathPlayed = false
     game.hud = Hud.new()
-    game.endless = game.mode == "endless" and endless.new() or nil
+    game.endless = game.mode ~= "forest" and endless.new(game.mode == "island") or nil   -- both use the clock
     game.player = Player.new(Room.DOOR_X * 16 + 8, (Room.H - 2) * 16 + 10, assets.T.hero, input, game.hud)
     game.players = { game.player }
     if input.p2 and not game.endless then game.addPlayer2() end   -- player 2 stays in after a restart
@@ -177,7 +178,7 @@ end
 
 function game.enterRoom()
     fx.reset()
-    game.room = Room.new(game.depth, { boss = not game.endless and game.isBossFloor(game.depth),
+    game.room = game.mode == "island" and Island.new() or Room.new(game.depth, { boss = not game.endless and game.isBossFloor(game.depth),
         endless = game.endless and { endless.W, endless.H } })
     game.room.nextIsBoss = game.isBossFloor(game.depth + 1)
     game.boss = nil
@@ -413,7 +414,10 @@ local function startRun(mode)
 end
 local TITLE_MENU = {
     { label = function()
-        return "ENDLESS" .. (endless.best > 0 and "   BEST " .. endless.clock(endless.best) or "")
+        return "HEX ISLAND" .. (endless.best.island > 0 and "   BEST " .. endless.clock(endless.best.island) or "")
+    end, run = function() startRun("island") end },
+    { label = function()
+        return "ENDLESS" .. (endless.best.endless > 0 and "   BEST " .. endless.clock(endless.best.endless) or "")
     end, run = function() startRun("endless") end },
     { label = function() return "FOREST RUN" end, run = function() startRun("forest") end },
 }
@@ -902,7 +906,7 @@ function game.draw()
         local E = game.endless
         if E then
             centerText("you lasted " .. endless.clock(E.t) .. "   kills " .. E.kills, 88, assets.font, { 0.9, 0.85, 0.7 })
-            centerText(E.record and "NEW RECORD!" or "best " .. endless.clock(endless.best), 138, assets.font,
+            centerText(E.record and "NEW RECORD!" or "best " .. endless.clock(endless.best[game.mode]), 138, assets.font,
                 E.record and { 1, 0.9, 0.4 } or { 0.6, 0.55, 0.7 })
         else
             centerText("forest " .. game.depth .. "   gold " .. game.gold, 88, assets.font, { 0.9, 0.85, 0.7 })

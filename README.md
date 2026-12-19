@@ -2,6 +2,7 @@
 
 A tiny top-down action roguelike made with [LÖVE](https://love2d.org) 11.5.
 Pick a mode on the title screen:
+- **Hex island:** the ground is made of hexagons that fall after a minute. Keep moving!
 - **Endless:** one big forest and monsters that never stop coming. How long can you last?
 - **Forest run:** clear each clearing, open the chest to win a random power, and take the path deeper into the woods.
 
@@ -30,6 +31,17 @@ power, so a good chest really puts you ahead. A crowd arrives every minute and a
 minutes. From 6:00 on, some hits take 2 health, and it keeps growing. You start with a free
 chest, three more are for sale around the map, and bosses drop one. Arrows at the edge of the
 screen point to chests (yellow: you can afford it) and the boss (red). Your longest run is saved.
+
+**Hex island** (one player, first version): stepping on a hexagon starts its 60 second clock
+(GROUND, at the top). For the last 15 it cracks and shakes, and a green arrow points to safe
+ground. Then it falls with everything on it: chests and coins are lost, and monsters count as
+kills and drop their coins next to you. Falling costs 2 health. New hexagons rise around you.
+Two biomes:
+- **Forest:** the normal one.
+- **Swamp:** mud slows you down, oozes split in two, rats and green ghosts.
+
+Monsters get
+stronger with time, like in endless mode. There are no bosses here yet.
 
 **Chests and powers:** a free chest drops when a clearing is safe, and some clearings have
 another one you can buy with gold. Each one you buy makes the next cost more. Powers are
@@ -67,6 +79,7 @@ On-screen prompts change to match, and the controller rumbles on hits.
 - `main.lua`: pixel-perfect scaling (draws at 320x180, scales up by a whole number)
 - `src/game.lua`: game states, room flow, y-sorting, lighting, iris transition
 - `src/endless.lua`: endless mode: the clock, monster waves, chests. Its tuning numbers are at the top
+- `src/island.lua`: hex island: hexagon math, biomes, ground that cracks, falls and rises
 - `src/player.lua`: movement, sword swing, dash, waddle/squash animation
 - `src/enemies.lua`: monster types (slime, bat, spider, ghost) and their behaviors
 - `src/path.lua`: how monsters find their way around trees and logs

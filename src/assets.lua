@@ -146,7 +146,10 @@ function assets.load()
             return vec4(c, 1.0);
         }
     ]])
-    assets.pixel = love.graphics.newImage(love.image.newImageData(1, 1))
+    assets.pixel = love.graphics.newImage(love.image.newImageData(1, 1))     -- see-through: only for shaders
+    local white = love.image.newImageData(1, 1)
+    white:setPixel(0, 0, 1, 1, 1, 1)
+    assets.white = love.graphics.newImage(white)      -- a white dot: stretch and color it to draw boxes in a batch
 
     -- Shader that turns a sprite white. Used for the "hit flash".
     assets.flashShader = love.graphics.newShader([[
