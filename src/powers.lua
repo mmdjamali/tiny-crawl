@@ -118,6 +118,11 @@ local function boom(n)
     return { chance = math.min(1, 0.15 + 0.15 * n), radius = math.min(110, 32 + 4 * n), damage = 1.5 + 0.5 * n }
 end
 
+-- STAR SHIELD: seconds you're untouchable, and seconds until it's ready again.
+-- Both stop somewhere, or at high levels nothing could ever hurt you.
+local function starTime(n) return math.min(6, 1.5 + 0.5 * n) end
+local function starWait(n) return math.max(8, 20 - n) end
+
 -- FROST: how fast a cold enemy still is (1 = normal), and for how long
 local function cold(n) return math.max(0.15, 1 / (1 + 0.4 * n)), math.min(4, 1.5 + 0.1 * n) end
 
@@ -307,6 +312,33 @@ powers.list = {
         end,
     },
     {
+        id = "star", name = "STAR SHIELD", rarity = "epic", desc = "blocks a hit, then nothing can touch you",
+        now = function(n) return "untouchable for " .. starTime(n) .. "s, ready again after " .. starWait(n) .. "s" end,
+        icon = { "....Y....", "....Y....", "...YYY...", "YYYYWYYYY", ".YYWWWYY.", "..YYWYY..", "..YYYYY..", ".YYY.YYY.", ".Y.....Y." },
+        -- it starts in powers.block (below), when something hits you
+        update = function(game, n, dt)
+            for _, p in ipairs(game.players) do
+                if (p.star or 0) > 0 then
+                    p.star = p.star - dt
+                    -- running into monsters hurts THEM now
+                    for _, e in ipairs(powers.nearby(game, p.x, p.y, 12)) do
+                        if (e.starAt or 0) <= game.powers.t then
+                            e.starAt = game.powers.t + 0.3
+                            powers.damage(e, 1 + n, p.x, p.y, game)
+                        end
+                    end
+                else
+                    local before = p.starWait or 0
+                    p.starWait = math.max(0, before - dt)
+                    if before > 0 and p.starWait == 0 then
+                        fx.ring(p.x, p.y - 6, 16, 0.3, COLORS.Y)
+                        assets.play("bowpower", 0.25, 0, 1.6)
+                    end
+                end
+            end
+        end,
+    },
+    {
         id = "storm", name = "STORM HIT", rarity = "epic", desc = "every 5th hit calls lightning",
         now = function(n) return "hits " .. n + 1 .. " enemies for " .. show(1.5 + 0.5 * n) .. " damage" end,
         icon = { ".....YY..", "....YY...", "...YYY...", "..YYY....", ".YYYWYY..", "...WYY...", "..YYY....", "..YY.....", ".Y......." },
@@ -399,6 +431,19 @@ function powers.call(game, hook, ...)
         local f = powers.byId[id][hook]
         if f then f(game, game.powers.n[id], ...) end
     end
+end
+
+-- Something is about to hurt player p. True if their Star Shield stops it.
+function powers.block(game, p)
+    local n = game.has("star")
+    if n == 0 or (p.starWait or 0) > 0 then return false end
+    p.star, p.starWait = starTime(n), starWait(n)
+    fx.ring(p.x, p.y - 6, 40, 0.4, COLORS.Y)
+    fx.burst(p.x, p.y, { count = 20, speed = 90, up = 60, life = 0.5, colors = { COLORS.Y, COLORS.W } })
+    fx.text(p.x, p.y - 24, "BLOCKED!", COLORS.Y)
+    fx.shake(0.25)
+    assets.play("win2", 0.35, 0.05, 1.2)
+    return true
 end
 
 -- Pick a random power. Rare ones have a smaller "weight": imagine a wheel
@@ -504,6 +549,36 @@ function powers.drawFloor(S)
             love.graphics.setColor(1, 0.85 - t * 0.4, 0.35, 1 - t)
             love.graphics.rectangle("fill", math.floor(f.x + math.sin(S.t * 4 + f.seed) * 4), math.floor(f.y - 8 - t * 18), 1, 1)
         end
+    end
+    love.graphics.setColor(1, 1, 1)
+end
+
+-- The Star Shield around a hero: a golden bubble while it works, and one tiny
+-- star circling them when it's ready. (game.lua calls this for each player)
+function powers.drawStar(S, p)
+    if not S.n.star or p.dead then return end
+    local x, y = math.floor(p.x + 0.5), math.floor(p.y - 7.5)
+    local left = p.star or 0
+    if left > 0 then
+        if left < 0.7 and math.floor(left * 14) % 2 == 0 then return end      -- blinks: almost over!
+        local c = COLORS.Y
+        local r = 11 + math.sin(S.t * 10)
+        love.graphics.setColor(c[1], c[2], c[3], 0.22)
+        love.graphics.circle("fill", x, y, r)
+        love.graphics.setLineStyle("rough")
+        love.graphics.setColor(c[1], c[2], c[3], 0.9)
+        love.graphics.circle("line", x, y, r)
+        for i = 0, 2 do
+            local a = S.t * 6 + i * math.pi * 2 / 3
+            love.graphics.setColor(1, 1, 1)
+            love.graphics.rectangle("fill", math.floor(x + math.cos(a) * r), math.floor(y + math.sin(a) * r), 2, 2)
+        end
+    elseif (p.starWait or 0) == 0 then
+        local a = S.t * 3
+        local sx, sy = math.floor(x + math.cos(a) * 10), math.floor(y + math.sin(a) * 5)
+        love.graphics.setColor(COLORS.Y)
+        love.graphics.rectangle("fill", sx - 1, sy, 3, 1)
+        love.graphics.rectangle("fill", sx, sy - 1, 1, 3)
     end
     love.graphics.setColor(1, 1, 1)
 end

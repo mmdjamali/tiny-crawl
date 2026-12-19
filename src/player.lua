@@ -305,7 +305,8 @@ function Player:checkHits(game)
 end
 
 function Player:hurt(fromX, fromY, game)
-    if self.invuln > 0 or self:isDashing() or self.dead then return end
+    if self.invuln > 0 or (self.star or 0) > 0 or self:isDashing() or self.dead then return end
+    if powers.block(game, self) then return end
     self.hp = math.max(0, self.hp - game.hitDamage())
     self.invuln = 1.0
     self.flash = 0.12

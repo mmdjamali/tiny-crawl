@@ -668,6 +668,9 @@ local function drawWorld()
 
     room:drawFireflies()
     powers.drawTop(game.powers)
+    if game.state ~= "title" then
+        for _, p in ipairs(game.players) do powers.drawStar(game.powers, p) end
+    end
     fx.drawTop()
     love.graphics.pop()
 
