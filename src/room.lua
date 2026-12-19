@@ -15,11 +15,12 @@ Room.DOOR_X = 9                  -- column of the way out, at the top
 local DAYLIGHT = { 0.74, 0.72, 0.78 }
 local DUSK = { 0.56, 0.44, 0.56 }   -- boss clearings are darker
 
+local STRONG = { tree = true, pine = true }     -- these can't be broken
 local function newProp(kind, cx, cy)
     return {
         kind = kind, tile = T[kind], cx = cx, cy = cy,
         x = cx * 16 + 8, y = cy * 16 + 15,
-        hp = kind == "tree" and math.huge or 2,   -- trees can't be broken
+        hp = STRONG[kind] and math.huge or 2,
         flash = 0, squash = util.spring(0, 500, 14), shake = 0,
     }
 end

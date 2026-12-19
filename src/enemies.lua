@@ -28,6 +28,11 @@ Enemy.types = {
         colors = { { 0.95, 0.7, 0.25 }, { 0.5, 0.3, 0.1 } }, gold = 2 },
     firebat  = { brain = "bat", tile = T.redBat, hp = 1, hw = 4, hh = 3, speed = 1.25,
         colors = { { 0.85, 0.3, 0.25 }, { 0.5, 0.15, 0.15 } }, gold = 1, flying = true },
+    -- SNOW: slow and tough
+    iceslime   = { brain = "slime", tile = T.iceSlime, hp = 5, hw = 5, hh = 3, speed = 0.85,
+        colors = { { 0.6, 0.85, 1 }, { 0.4, 0.6, 0.85 } }, gold = 2 },
+    snowspider = { brain = "spider", tile = T.snowSpider, hp = 3, hw = 5, hh = 3, speed = 0.9,
+        colors = { { 0.85, 0.92, 1 }, { 0.5, 0.6, 0.75 } }, gold = 2 },
     wisp   = { brain = "ghost", tile = T.ghost, tint = { 0.5, 1, 0.6 }, hp = 2, hw = 5, hh = 3,
         colors = { { 0.6, 1, 0.6 }, { 0.3, 0.7, 0.4 } }, gold = 2, flying = true },
 }

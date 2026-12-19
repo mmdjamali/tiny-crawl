@@ -30,9 +30,10 @@ local CHEST_CHANCE = 0.65  -- how often a new hexagon has a gold chest
 --   ground    tiles: the usual one, then two rarer ones
 --   tint      colors the ground, trees and plants
 --   props     solid things; plants you can walk through
+--   count     how many solid things: between these two numbers (normally 5 to 8)
 --   puddle    round patches on the ground: how many, and what kind (see PATCHES)
 --   monsters  who lives here instead of the normal ones (see Enemy.types)
---   weather   "sand"
+--   weather   "snow" or "sand"
 -- To make your own biome, copy a block, change it, and add it to BIOME_LIST.
 Island.biomes = {
     forest = { ground = { T.grass, T.grassTufts, T.grassFlowers }, tint = { 1, 1, 1 },
@@ -46,8 +47,13 @@ Island.biomes = {
         props = { "cactus", "cactus", "cactus", "barrel" }, plants = { T.dryBush, T.dryBush, T.skull },
         puddles = 0, fireflies = 0, weather = "sand",
         monsters = { slime = "sandy", spider = "scorpion", bat = "firebat" } },
+    -- the snowy forest: lots of trees, so fights are tight
+    snow = { ground = { T.snow, T.snowDots, T.snowDots }, tint = { 1, 1, 1 }, cliff = { 0.75, 1.5, 2.3 },
+        props = { "pine", "pine", "pine", "pine", "pine", "pine", "log" }, count = { 15, 20 },
+        plants = { T.snowFern }, puddles = 0, fireflies = 2, weather = "snow",
+        monsters = { slime = "iceslime", spider = "snowspider" } },
 }
-local BIOME_LIST = { "forest", "swamp", "desert" }
+local BIOME_LIST = { "forest", "swamp", "desert", "snow" }
 local PATCHES = {
     mud = { tiles = { T.dirt + 13 }, tint = { 0.4, 0.34, 0.27 }, speed = 0.55 },      -- you walk slowly
 }
@@ -166,7 +172,8 @@ function Island:finishRise(h, empty)
         end
     end
     local tint = h.biome.tint
-    place(love.math.random(5, 8), function(t)
+    local count = h.biome.count or { 5, 8 }
+    place(love.math.random(count[1], count[2]), function(t)
         local p = Room.newProp(util.choose(h.biome.props), t.x, t.y)
         p.tint, p.squash.v = tint, 12
         table.insert(self.props, p)
@@ -425,7 +432,10 @@ end
 function Island:weather(dt, kind)
     self.noLeaves = kind ~= nil
     local v = self.view
-    if kind == "sand" and love.math.random() < dt * 16 then
+    if kind == "snow" and love.math.random() < dt * 22 then
+        fx.particle({ x = v.x + util.rand(0, 350), y = v.y + util.rand(20, 200), z = 55, vx = util.rand(-16, -6), vz = -21,
+            life = 2.5, size = 1, drag = 0.1, color = { 1, 1, 1 } })
+    elseif kind == "sand" and love.math.random() < dt * 16 then
         fx.particle({ x = v.x + util.rand(-40, 280), y = v.y + util.rand(0, 190), z = util.rand(2, 14), vx = util.rand(90, 150),
             life = 1.1, size = 1, drag = 0.1, color = { 1, 0.88, 0.62 } })
     end
@@ -527,7 +537,8 @@ function Island:ground(h)
         if other(0, -1) then h.edge:add(x, y, 0, 16, 1) end
         if other(0, 1) then
             for row, shade in ipairs({ 0.5, 0.36, 0.22 }) do
-                h.cliff:setColor(shade, shade * 0.62, shade * 0.45)
+                local k = h.biome.cliff or { 1, 1, 1 }
+                h.cliff:setColor(shade * k[1], shade * 0.62 * k[2], shade * 0.45 * k[3])
                 h.cliff:add(x, y + 16 + (row - 1) * 4, 0, 16, 4)
             end
         end
