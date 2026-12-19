@@ -210,6 +210,11 @@ function Boss:update(dt, game)
     self.timer = self.timer - dt
     local s = self.state
     local speed = self.def.speed * self.speedMul * (self.rage and 1.3 or 1)
+    if self.coldT then                 -- Frost Edge
+        speed = speed * self.cold
+        self.coldT = self.coldT - dt
+        if self.coldT <= 0 then self.coldT = nil end
+    end
 
     if s == "intro" then
         -- 0.9s: a growing shadow on the floor. Then it falls from above.

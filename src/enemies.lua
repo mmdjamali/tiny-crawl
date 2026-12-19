@@ -192,11 +192,19 @@ function Enemy:update(dt, game)
 
     behaviors[self.kind](self, dt, game)
 
+    -- FROST EDGE: cold monsters move slower
+    local speed = self.speedMul
+    if self.coldT then
+        speed = speed * self.cold
+        self.coldT = self.coldT - dt
+        if self.coldT <= 0 then self.coldT = nil end
+    end
+
     -- knockback fades out quickly
     local k = math.exp(-10 * dt)
     self.kx, self.ky = self.kx * k, self.ky * k
 
-    local dx, dy = (self.vx * self.speedMul + self.kx) * dt, (self.vy * self.speedMul + self.ky) * dt
+    local dx, dy = (self.vx * speed + self.kx) * dt, (self.vy * speed + self.ky) * dt
     if self.def.flying then
         -- flyers pass over props but stay in the clearing
         self.x = util.clamp(self.x + dx, 20, game.room.W * 16 - 20)
@@ -304,7 +312,7 @@ function Enemy:draw()
 
     local alpha = 1
     if self.kind == "ghost" then alpha = 0.55 + math.sin(self.t * 3) * 0.25 end
-    local tint = self.def.tint
+    local tint = self.coldT and { 0.5, 0.75, 1 } or self.def.tint       -- cold = blue
     if tint then love.graphics.setColor(tint[1], tint[2], tint[3], alpha) else love.graphics.setColor(1, 1, 1, alpha) end
     sx, sy = sx * self.scale, sy * self.scale
     local flash = (self.flash > 0 or self.dyingT) and 1 or 0

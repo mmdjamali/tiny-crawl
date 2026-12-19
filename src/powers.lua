@@ -118,6 +118,9 @@ local function boom(n)
     return { chance = math.min(1, 0.15 + 0.15 * n), radius = math.min(110, 32 + 4 * n), damage = 1.5 + 0.5 * n }
 end
 
+-- FROST: how fast a cold enemy still is (1 = normal), and for how long
+local function cold(n) return math.max(0.15, 1 / (1 + 0.4 * n)), math.min(4, 1.5 + 0.1 * n) end
+
 -- WIND BELL: how far it blows
 local function gust(n) return math.min(90, 34 + 4 * n) end
 
@@ -290,6 +293,17 @@ powers.list = {
                     b.vx, b.vy = -nx * 90, -ny * 90   -- bounce off
                 end
             end
+        end,
+    },
+    {
+        id = "frost", name = "FROST EDGE", rarity = "rare", desc = "your hits slow enemies down",
+        now = function(n) local slow, time = cold(n) return math.floor((1 - slow) * 100 + 0.5) .. "% slower for " .. time .. "s" end,
+        icon = { "....C....", ".C..C..C.", "..C.C.C..", "...CWC...", "CCCWWWCCC", "...CWC...", "..C.C.C..", ".C..C..C.", "....C...." },
+        onHit = function(game, n, e)
+            local slow, time = cold(n)
+            if e.isBoss then slow = 1 - (1 - slow) * 0.4 end       -- bosses feel less of it
+            e.cold, e.coldT = slow, time
+            fx.burst(e.x, e.y, { z = 8, count = 5, speed = 30, up = 20, gravity = 60, life = 0.6, size = 1, colors = { COLORS.C, COLORS.W } })
         end,
     },
     {
