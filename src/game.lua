@@ -471,7 +471,8 @@ function game.update(dt)
 
     game.updateStreak(dt)   -- up here, so chest spins and hit freezes don't stop it
 
-    local restart = input.consume("start")
+    -- only take the press when you're dead, or the chest screen never gets it
+    local restart = game.state == "dead" and input.consume("start")
     if game.state == "dead" and restart then
         assets.play("select", 0.6)
         game.newRun()
