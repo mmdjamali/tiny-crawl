@@ -205,9 +205,9 @@ end
 function Room:propAt(cx, cy)
     if self.gridOf ~= self.props or self.gridCount ~= #self.props then
         self.gridOf, self.gridCount, self.grid = self.props, #self.props, {}
-        for _, p in ipairs(self.props) do self.grid[p.cy * 100 + p.cx] = p end
+        for _, p in ipairs(self.props) do self.grid[p.cy * 10000 + p.cx] = p end
     end
-    return self.grid[cy * 100 + cx]
+    return self.grid[cy * 10000 + cx]
 end
 
 -- Is the pixel (px, py) inside something solid?
@@ -218,6 +218,7 @@ function Room:isSolidAt(px, py)
     if self.solid[cy][cx] then return true end
     return self:propAt(cx, cy) ~= nil
 end
+
 
 -- Does a box centered at (x, y) with half-size (hw, hh) touch anything solid?
 function Room:boxHits(x, y, hw, hh)

@@ -26,15 +26,15 @@ function path.clear(room, x1, y1, x2, y2, hw, hh)
 end
 
 local function makeField(room, sx, sy, hw, hh)
-    local field = { [sy * 100 + sx] = 0 }
+    local field = { [sy * 10000 + sx] = 0 }
     local queue, head = { { sx, sy } }, 1
     while queue[head] do
         local c = queue[head]
         head = head + 1
-        local steps = field[c[2] * 100 + c[1]]
+        local steps = field[c[2] * 10000 + c[1]]
         for _, d in ipairs(SIDES) do
             local x, y = c[1] + d[1], c[2] + d[2]
-            local key = y * 100 + x
+            local key = y * 10000 + x
             local mx, my = middle(x, y)
             if not field[key] and not room:boxHits(mx, my, hw, hh) then
                 field[key] = steps + 1
@@ -69,12 +69,12 @@ function path.next(room, e, x, y)
     -- walk along the field, and aim for the furthest tile we can go straight
     -- to. That cuts corners nicely instead of moving like a chess rook.
     for _ = 1, 12 do
-        local here, nx, ny = field[cy * 100 + cx] or math.huge, nil, nil
+        local here, nx, ny = field[cy * 10000 + cx] or math.huge, nil, nil
         for _, d in ipairs(AROUND) do
             local tx, ty = cx + d[1], cy + d[2]
-            local steps = field[ty * 100 + tx]
+            local steps = field[ty * 10000 + tx]
             -- no squeezing diagonally between two blocked tiles
-            local open = d[1] == 0 or d[2] == 0 or (field[cy * 100 + tx] and field[ty * 100 + cx])
+            local open = d[1] == 0 or d[2] == 0 or (field[cy * 10000 + tx] and field[ty * 10000 + cx])
             if steps and steps < here and open then here, nx, ny = steps, tx, ty end
         end
         if not nx then break end
