@@ -165,13 +165,33 @@ function Hud:draw(game, w, h, p, oy)
     love.graphics.print(str, cx + 7, 3 + gy)
 
     -- floor number, centered (red on boss floors)
-    local f = "FOREST " .. game.depth
+    -- (endless mode: the clock, and your kills under it)
+    local E = game.endless
+    local f = E and require("src.endless").clock(E.t) or "FOREST " .. game.depth
     local fw = assets.font:getWidth(f)
     love.graphics.setColor(0, 0, 0)
     love.graphics.print(f, math.floor(w / 2 - fw / 2) + 1, 4)
     if game.room.boss then love.graphics.setColor(1, 0.45, 0.4) else love.graphics.setColor(0.85, 0.8, 0.9) end
     love.graphics.print(f, math.floor(w / 2 - fw / 2), 3)
     love.graphics.setColor(1, 1, 1)
+
+    if E then
+        local function line(str, y, r, g, b)
+            local x = math.floor(w / 2 - assets.font:getWidth(str) / 2)
+            love.graphics.setColor(0, 0, 0)
+            love.graphics.print(str, x + 1, y + 1)
+            love.graphics.setColor(r, g, b)
+            love.graphics.print(str, x, y)
+        end
+        line(E.kills .. " KILLS", 13, 0.65, 0.6, 0.72)
+        if E.note then
+            local nw = assets.font:getWidth(E.note)
+            love.graphics.setColor(0.35, 0.05, 0.08, 0.85)
+            love.graphics.rectangle("fill", math.floor(w / 2 - nw / 2) - 5, 28, nw + 10, 13)
+            if math.floor(E.noteT * 6) % 3 > 0 then line(E.note, 30, 1, 0.95, 0.75) end   -- blinks
+        end
+        love.graphics.setColor(1, 1, 1)
+    end
 
     self:drawStreak(game, w)
     self:drawBossBar(game, w, h)

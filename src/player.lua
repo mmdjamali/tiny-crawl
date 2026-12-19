@@ -306,7 +306,7 @@ end
 
 function Player:hurt(fromX, fromY, game)
     if self.invuln > 0 or self:isDashing() or self.dead then return end
-    self.hp = self.hp - 1
+    self.hp = math.max(0, self.hp - game.hitDamage())
     self.invuln = 1.0
     self.flash = 0.12
     local kx, ky = util.norm(self.x - fromX, self.y - fromY)

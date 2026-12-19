@@ -1,7 +1,9 @@
 # Tiny Crawl
 
 A tiny top-down action roguelike made with [LÖVE](https://love2d.org) 11.5.
-Clear each forest clearing, open the chest to win a random power, and take the path deeper into the woods.
+Pick a mode on the title screen:
+- **Endless:** one big forest and monsters that never stop coming. How long can you last?
+- **Forest run:** clear each clearing, open the chest to win a random power, and take the path deeper into the woods.
 
 Run it with `love .` from this folder.
 
@@ -22,6 +24,12 @@ Run it with `love .` from this folder.
 2-damage arrow that pierces through enemies. Arrows stick in walls and can be picked
 back up. Any left in a clearing are gathered automatically when you leave. Chests,
 logs, barrels and beehives drop more.
+
+**Endless mode** (one player): monsters get stronger and more numerous with time, not with your
+power, so a good chest really puts you ahead. A crowd arrives every minute and a boss every 3
+minutes. From 6:00 on, some hits take 2 health, and it keeps growing. You start with a free
+chest, three more are for sale around the map, and bosses drop one. Arrows at the edge of the
+screen point to chests (yellow: you can afford it) and the boss (red). Your longest run is saved.
 
 **Chests and powers:** a free chest drops when a clearing is safe, and some clearings have
 another one you can buy with gold. Each one you buy makes the next cost more. Powers are
@@ -45,17 +53,12 @@ they return with more health. Each boss gets angry at half health. Dash through
 shockwaves, hide behind trees, and slash orbs with the sword to destroy them.
 A red glow at the way out means a boss is next.
 
-**Two players:** during a run, press START on a second gamepad to join (any gamepad
+**Two players:** during a forest run, press START on a second gamepad to join (any gamepad
 works if player 1 is on keyboard and mouse). Both play on the same screen and share gold.
 Each player has their own health bar, weapon and arrows, and monsters chase whoever is
 closest. A fallen player gets back up in the next clearing, and the run ends only when both
 are down. Bosses have 50% more health with two players. Unplugging player 2's
 controller makes them leave.
-
-**LAN co-op:** on two computers on the same network, pick HOST LAN GAME on one. The other
-lists it on the title screen as JOIN <ip>; pick it. If it doesn't show up (some routers
-block this), pick JOIN BY IP and type the host's address, or run `love . join <host IP>`.
-The host is player 1. A LAN game can't be paused; Esc leaves it.
 
 The game switches between these automatically, based on what you last touched.
 On-screen prompts change to match, and the controller rumbles on hits.
@@ -63,6 +66,7 @@ On-screen prompts change to match, and the controller rumbles on hits.
 ## Code map
 - `main.lua`: pixel-perfect scaling (draws at 320x180, scales up by a whole number)
 - `src/game.lua`: game states, room flow, y-sorting, lighting, iris transition
+- `src/endless.lua`: endless mode: the clock, monster waves, chests. Its tuning numbers are at the top
 - `src/player.lua`: movement, sword swing, dash, waddle/squash animation
 - `src/enemies.lua`: monster types (slime, bat, spider, ghost) and their behaviors
 - `src/path.lua`: how monsters find their way around trees and logs

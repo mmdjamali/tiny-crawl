@@ -8,7 +8,7 @@ local T = assets.T
 local Room = {}
 Room.__index = Room   -- lets room:method() calls find functions in Room
 
-Room.W, Room.H = 18, 10          -- size in tiles
+Room.W, Room.H = 18, 10          -- size in tiles (a room can have its own, see opts)
 Room.DOOR_X = 9                  -- column of the way out, at the top
 
 -- How much light there is before any lamps (red, green, blue).
@@ -26,10 +26,14 @@ end
 
 -- opts.boss = true builds a boss arena: a big dirt circle at dusk with
 -- four trees to hide behind.
+-- opts.endless = { w, h } builds one big forest with no way out.
 function Room.new(depth, opts)
     opts = opts or {}
     local self = setmetatable({}, Room)
     self.depth = depth
+    self.endless = opts.endless ~= nil
+    if self.endless then self.W, self.H, self.DOOR_X = opts.endless[1], opts.endless[2], false end
+    self.view = { x = -16, y = -18 }   -- top left corner of the screen, set by the camera
     self.boss = opts.boss
     self.ambient = self.boss and DUSK or DAYLIGHT
     self.tiles = {}              -- ground picture per tile
@@ -45,16 +49,28 @@ function Room.new(depth, opts)
 
     self:buildGround()
     self:buildForest()
-    for _, x in ipairs({ Room.DOOR_X - 2, Room.DOOR_X + 2 }) do
-        table.insert(self.torches, { x = x * 16 + 8, y = 2 * 16 + 1, seed = love.math.random() * 10 })
+    if self.endless then
+        self:scatter(14, function(cx, cy)
+            table.insert(self.torches, { x = cx * 16 + 8, y = cy * 16 + 13, seed = love.math.random() * 10 })
+        end)
+    else
+        for _, x in ipairs({ self.DOOR_X - 2, self.DOOR_X + 2 }) do
+            table.insert(self.torches, { x = x * 16 + 8, y = 2 * 16 + 1, seed = love.math.random() * 10 })
+        end
     end
-    for _ = 1, 9 do
-        table.insert(self.fireflies, { x = util.rand(24, Room.W * 16 - 24), y = util.rand(44, Room.H * 16 - 24),
+    for _ = 1, self.endless and 36 or 9 do
+        table.insert(self.fireflies, { x = util.rand(24, self.W * 16 - 24), y = util.rand(44, self.H * 16 - 24),
             seed = love.math.random() * 100 })
     end
 
-    if self.boss then
-        for _, c in ipairs({ { 4, 4 }, { Room.W - 5, 4 }, { 4, 7 }, { Room.W - 5, 7 } }) do
+    if self.endless then
+        self:scatter(26, function(cx, cy) table.insert(self.props, newProp("tree", cx, cy)) end)
+        self.breakables = 24
+        self:scatter(self.breakables, function(cx, cy)
+            table.insert(self.props, newProp(util.choose({ "log", "log", "barrel", "hive" }), cx, cy))
+        end)
+    elseif self.boss then
+        for _, c in ipairs({ { 4, 4 }, { self.W - 5, 4 }, { 4, 7 }, { self.W - 5, 7 } }) do
             table.insert(self.props, newProp("tree", c[1], c[2]))
         end
     else
@@ -64,7 +80,7 @@ function Room.new(depth, opts)
             table.insert(self.props, newProp(kind, cx, cy))
         end)
     end
-    self:scatter(love.math.random(6, 10), function(cx, cy)
+    self:scatter(self.endless and 45 or love.math.random(6, 10), function(cx, cy)
         if self.tiles[cy][cx] >= T.dirt and self.tiles[cy][cx] <= T.dirt + 26 then return end   -- no plants on dirt
         table.insert(self.decor, {
             tile = util.choose({ T.fern, T.fern, T.mushroom }), cx = cx, cy = cy,
@@ -78,7 +94,7 @@ end
 -- Grass, a dirt patch, and a stone path leading to the way out.
 -- The ground goes past the clearing so the forest fills the screen.
 function Room:buildGround()
-    local W, H = Room.W, Room.H
+    local W, H = self.W, self.H
     for y = -2, H do
         self.tiles[y], self.solid[y] = {}, {}
         for x = -2, W + 1 do
@@ -88,13 +104,27 @@ function Room:buildGround()
             self.solid[y][x] = y <= 1 or y >= H - 1 or x <= 0 or x >= W - 1
         end
     end
-    for y = -2, H - 2 do
-        if love.math.random() < 0.85 then self.tiles[y][Room.DOOR_X] = T.stones end
+    for y = -2, self.DOOR_X and H - 2 or -3 do
+        if love.math.random() < 0.85 then self.tiles[y][self.DOOR_X] = T.stones end
     end
-    -- the dirt patch uses 9 tiles: 4 corners, 4 edges and a middle
+    if self.endless then
+        -- one patch in each part of the map, so they never overlap
+        for gy = 0, 1 do
+            for gx = 0, 2 do
+                local w, h = love.math.random(4, 9), love.math.random(3, 6)
+                self:dirtPatch(2 + gx * 12 + love.math.random(0, 11 - w), 3 + gy * 9 + love.math.random(0, 8 - h), w, h)
+            end
+        end
+        return
+    end
     local w, h = love.math.random(4, 7), love.math.random(3, 4)
     local x0, y0 = love.math.random(2, W - 2 - w), love.math.random(3, H - 1 - h)
     if self.boss then w, h, x0, y0 = 12, 5, 3, 3 end
+    self:dirtPatch(x0, y0, w, h)
+end
+
+-- A dirt patch uses 9 tiles: 4 corners, 4 edges and a middle.
+function Room:dirtPatch(x0, y0, w, h)
     for y = 0, h - 1 do
         for x = 0, w - 1 do
             local col = (x == 0 and 0) or (x == w - 1 and 2) or 1
@@ -106,10 +136,10 @@ end
 
 -- Trees on every edge tile, nudged a little so they don't look like a grid.
 function Room:buildForest()
-    local W, H = Room.W, Room.H
+    local W, H = self.W, self.H
     for y = -1, H do
         for x = -2, W + 1 do
-            local path = x == Room.DOOR_X and y <= 1
+            local path = x == self.DOOR_X and y <= 1
             if self.solid[y][x] and not path then
                 local r = love.math.random()
                 local kind = (r < 0.35 and "tall") or (r < 0.85 and "tree") or "bush"
@@ -131,11 +161,13 @@ end
 
 -- Call place(cx, cy) on `count` random free tiles, away from the way in and out.
 function Room:scatter(count, place)
-    for _ = 1, 100 do
+    for _ = 1, math.max(100, count * 10) do
         if count <= 0 then return end
-        local cx, cy = love.math.random(2, Room.W - 3), love.math.random(3, Room.H - 3)
-        local nearDoor = math.abs(cx - Room.DOOR_X) <= 1 and cy <= 4
-        local nearSpawn = math.abs(cx - Room.DOOR_X) <= 2 and cy >= Room.H - 3
+        local cx, cy = love.math.random(2, self.W - 3), love.math.random(3, self.H - 3)
+        local nearDoor = self.DOOR_X and math.abs(cx - self.DOOR_X) <= 1 and cy <= 4
+        local nearSpawn
+        if self.endless then nearSpawn = math.abs(cx - self.W / 2) <= 3 and math.abs(cy - self.H / 2) <= 2
+        else nearSpawn = math.abs(cx - self.DOOR_X) <= 2 and cy >= self.H - 3 end
         local taken = self:propAt(cx, cy)
         for _, d in ipairs(self.decor) do taken = taken or (d.cx == cx and d.cy == cy) end
         if not nearDoor and not nearSpawn and not taken then
@@ -145,22 +177,44 @@ function Room:scatter(count, place)
     end
 end
 
+-- Put one broken thing back, somewhere ok(x, y) agrees with.
+function Room:regrow(ok)
+    local count = 0
+    for _, p in ipairs(self.props) do if p.kind ~= "tree" then count = count + 1 end end
+    if count >= self.breakables then return end
+    self:scatter(1, function(cx, cy)
+        if ok(cx * 16 + 8, cy * 16 + 8) then
+            table.insert(self.props, newProp(util.choose({ "log", "log", "barrel", "hive" }), cx, cy))
+        end
+    end)
+end
+
+-- Is (x, y) on the screen, or close to it?
+function Room:inView(x, y)
+    local v = self.view
+    return x > v.x - 40 and x < v.x + 360 and y > v.y - 24 and y < v.y + 230
+end
+
 -- Wind: a slow wave that rolls across the clearing from left to right.
 function Room:wind(x, y)
     return math.sin(self.time * 1.6 - x * 0.03 + y * 0.01) * 0.06
 end
 
+-- What stands on this tile? Monsters ask this thousands of times per second,
+-- so we keep a lookup table and only rebuild it when the list changes.
 function Room:propAt(cx, cy)
-    for _, p in ipairs(self.props) do
-        if p.cx == cx and p.cy == cy then return p end
+    if self.gridOf ~= self.props or self.gridCount ~= #self.props then
+        self.gridOf, self.gridCount, self.grid = self.props, #self.props, {}
+        for _, p in ipairs(self.props) do self.grid[p.cy * 100 + p.cx] = p end
     end
+    return self.grid[cy * 100 + cx]
 end
 
 -- Is the pixel (px, py) inside something solid?
 function Room:isSolidAt(px, py)
     local cx, cy = math.floor(px / 16), math.floor(py / 16)
-    if cy < 0 or cy >= Room.H or cx < 0 or cx >= Room.W then return true end
-    if cy == 1 and cx == Room.DOOR_X and self.doorOpen then return false end
+    if cy < 0 or cy >= self.H or cx < 0 or cx >= self.W then return true end
+    if cy == 1 and cx == self.DOOR_X and self.doorOpen then return false end
     if self.solid[cy][cx] then return true end
     return self:propAt(cx, cy) ~= nil
 end
@@ -203,16 +257,18 @@ function Room:move(e, dx, dy)
     return hitX, hitY
 end
 
--- A random walkable spot at least `minDist` from (avoidX, avoidY).
-function Room:randomFloor(avoidX, avoidY, minDist)
+-- A random walkable spot at least `minDist` from (avoidX, avoidY), and no
+-- further than `maxDist` if you give one.
+function Room:randomFloor(avoidX, avoidY, minDist, maxDist)
     for _ = 1, 200 do
-        local cx, cy = love.math.random(1, Room.W - 2), love.math.random(3, Room.H - 2)
+        local cx, cy = love.math.random(1, self.W - 2), love.math.random(3, self.H - 2)
         local x, y = cx * 16 + 8, cy * 16 + 12
-        if not self:isSolidAt(x, y) and util.dist(x, y, avoidX, avoidY) >= minDist then
+        local d = util.dist(x, y, avoidX, avoidY)
+        if not self:isSolidAt(x, y) and d >= minDist and d <= (maxDist or math.huge) then
             return x, y
         end
     end
-    return Room.W * 8, Room.H * 8
+    return self.W * 8, self.H * 8
 end
 
 function Room:openDoor()
@@ -255,7 +311,7 @@ function Room:update(dt, players)
         self.doorAnim = math.min(1, self.doorAnim + dt * 2.2)
         -- leaves fly off while the bushes pull apart
         if love.math.random() < 0.6 then
-            fx.burst(Room.DOOR_X * 16 + util.rand(2, 14), 2 * 16, { count = 1, speed = 40, up = 60,
+            fx.burst(self.DOOR_X * 16 + util.rand(2, 14), 2 * 16, { count = 1, speed = 40, up = 60,
                 gravity = 160, life = 0.9, colors = { { 0.5, 0.8, 0.4 }, { 0.28, 0.62, 0.32 } } })
         end
         if self.doorAnim >= 1 then self.doorOpening = false end
@@ -276,13 +332,13 @@ function Room:update(dt, players)
     end
     -- a leaf drifts down now and then
     if love.math.random() < dt * 1.5 then
-        fx.particle({ x = util.rand(0, Room.W * 16), y = util.rand(40, Room.H * 16), z = 50,
+        fx.particle({ x = self.view.x + util.rand(16, 304), y = self.view.y + util.rand(58, 178), z = 50,
             vx = util.rand(8, 18), vz = util.rand(-16, -11), drag = 0.1, life = 4.5, size = 2,
             color = util.choose({ { 0.5, 0.8, 0.4 }, { 0.95, 0.65, 0.25 } }) })
     end
     -- torch embers
     for _, t in ipairs(self.torches) do
-        if love.math.random() < dt * 6 then
+        if self:inView(t.x, t.y) and love.math.random() < dt * 6 then
             fx.particle({ x = t.x + util.rand(-1, 1), y = t.y, z = 16,
                 vx = util.rand(-4, 4), vz = util.rand(10, 20), life = util.rand(0.3, 0.7),
                 size = 1, color = util.choose({ { 1, 0.8, 0.3 }, { 1, 0.5, 0.2 } }), drag = 1 })
@@ -296,15 +352,15 @@ end
 -- shapes and pictures is slow, so it's better to do all the shadows together.
 function Room:drawTiles()
     if not self.ground then
-        self.ground = love.graphics.newSpriteBatch(assets.townSheet, 300, "static")
-        for y = -2, Room.H do
-            for x = -2, Room.W + 1 do self.ground:add(assets.quads[self.tiles[y][x]], x * 16, y * 16) end
+        self.ground = love.graphics.newSpriteBatch(assets.townSheet, 1200, "static")
+        for y = -2, self.H do
+            for x = -2, self.W + 1 do self.ground:add(assets.quads[self.tiles[y][x]], x * 16, y * 16) end
         end
     end
     love.graphics.draw(self.ground)
-    for _, t in ipairs(self.trees) do assets.shadow(t.x, t.y, 7) end
-    for _, t in ipairs(self.torches) do assets.shadow(t.x, t.y, 3) end
-    for _, p in ipairs(self.props) do assets.shadow(p.x, p.y, 6) end
+    for _, t in ipairs(self.trees) do if self:inView(t.x, t.y) then assets.shadow(t.x, t.y, 7) end end
+    for _, t in ipairs(self.torches) do if self:inView(t.x, t.y) then assets.shadow(t.x, t.y, 3) end end
+    for _, p in ipairs(self.props) do if self:inView(p.x, p.y) then assets.shadow(p.x, p.y, 6) end end
 end
 
 function Room:drawTree(t)
@@ -324,7 +380,7 @@ end
 
 -- Two bushes block the way out. When the clearing is safe they pull apart.
 function Room:drawGate()
-    local x, y = Room.DOOR_X * 16 + 8, 2 * 16
+    local x, y = self.DOOR_X * 16 + 8, 2 * 16
     local open = util.ease.outBack(self.doorAnim)
     local shake = self.doorOpening and math.sin(self.time * 60) * 0.08 or 0
     for side = -1, 1, 2 do
@@ -368,18 +424,19 @@ end
 -- Props get sorted in with characters by their y, so the hero can walk
 -- behind a barrel. Each returns a {y, draw} entry.
 function Room:collectDrawables(list)
-    for _, t in ipairs(self.trees) do table.insert(list, t.entry) end
+    -- on a big map most things are off screen: skip those
+    for _, t in ipairs(self.trees) do if self:inView(t.x, t.y) then table.insert(list, t.entry) end end
     if not self.gate then
         self.gate = { y = 2 * 16, draw = function() self:drawGate() end }
         for _, t in ipairs(self.torches) do t.draw = function() self:drawTorch(t) end end
         for _, d in ipairs(self.decor) do d.draw = function() self:drawDecor(d) end end
     end
-    table.insert(list, self.gate)
-    for _, t in ipairs(self.torches) do table.insert(list, t) end
-    for _, d in ipairs(self.decor) do table.insert(list, d) end
+    if self.DOOR_X then table.insert(list, self.gate) end
+    for _, t in ipairs(self.torches) do if self:inView(t.x, t.y) then table.insert(list, t) end end
+    for _, d in ipairs(self.decor) do if self:inView(d.x, d.y) then table.insert(list, d) end end
     for _, p in ipairs(self.props) do
         p.draw = p.draw or function() self:drawProp(p) end
-        table.insert(list, p)
+        if self:inView(p.x, p.y) then table.insert(list, p) end
     end
 end
 
@@ -409,7 +466,7 @@ function Room:lights()
     if self.doorAnim > 0 then
         -- a red glow warns you that a boss waits in the next clearing
         local color = self.nextIsBoss and { 1, 0.25, 0.2 } or { 0.6, 0.7, 1 }
-        table.insert(list, { x = Room.DOOR_X * 16 + 8, y = 24, r = 40 * self.doorAnim, color = color, power = 0.8 })
+        table.insert(list, { x = self.DOOR_X * 16 + 8, y = 24, r = 40 * self.doorAnim, color = color, power = 0.8 })
     end
     return list
 end

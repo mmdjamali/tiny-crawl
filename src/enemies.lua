@@ -59,7 +59,7 @@ function Enemy:goal(game)
         local now = game.room.time
         if not self.wanderX or now > self.wanderUntil or util.dist(self.x, self.y, self.wanderX, self.wanderY) < 8 then
             self.wanderUntil = now + util.rand(1.5, 3)
-            self.wanderX, self.wanderY = game.room:randomFloor(self.x, self.y, 30)
+            self.wanderX, self.wanderY = game.room:randomFloor(self.x, self.y, 30, game.room.endless and 120 or nil)
         end
         if self.def.flying then return self.wanderX, self.wanderY, false end
         return path.next(game.room, self, self.wanderX, self.wanderY)
@@ -76,6 +76,9 @@ function Enemy:goal(game)
         if game.room:boxHits(gx, gy, self.hw, self.hh) then gx, gy = p.x, p.y end
     end
     if self.def.flying then return gx, gy, false end
+    -- on the big map everybody shares the route to the hero: a separate one
+    -- to every monster's own side would be a lot of work for the computer
+    if game.room.endless and not path.clear(game.room, self.x, self.y, gx, gy, self.hw, self.hh) then gx, gy = p.x, p.y end
     return path.next(game.room, self, gx, gy)
 end
 
@@ -187,8 +190,8 @@ function Enemy:update(dt, game)
     local dx, dy = (self.vx * self.speedMul + self.kx) * dt, (self.vy * self.speedMul + self.ky) * dt
     if self.def.flying then
         -- flyers pass over props but stay in the clearing
-        self.x = util.clamp(self.x + dx, 20, 18 * 16 - 20)
-        self.y = util.clamp(self.y + dy, 40, 10 * 16 - 20)
+        self.x = util.clamp(self.x + dx, 20, game.room.W * 16 - 20)
+        self.y = util.clamp(self.y + dy, 40, game.room.H * 16 - 20)
     else
         local hitX, hitY = game.room:move(self, dx, dy)
         if hitX then self.vx, self.kx = -self.vx * 0.5, -self.kx * 0.5 end

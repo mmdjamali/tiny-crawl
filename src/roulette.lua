@@ -106,7 +106,7 @@ function roulette.update(self, dt, game)
         if s.life <= 0 then table.remove(self.sparks, i) end
     end
 
-    -- each player's own controller, so this also works in LAN games
+    -- each player's own controller, so player 2 can press too
     local press = false
     for _, p in ipairs(game.players) do
         for _, action in ipairs({ "attack", "start", "dash" }) do

@@ -530,7 +530,7 @@ function assets.play(name, volume, pitchVariation, pitch)
     if lastPlayed[name] and now - lastPlayed[name] < 0.045 then return end
     lastPlayed[name] = now
     -- own random generator: sounds skip on real time, so they mustn't touch
-    -- the game's random numbers (LAN play needs both sides to match)
+    -- the game's random numbers (so a run can be replayed exactly)
     local src = list[soundRng:random(#list)]:clone()
     src:setVolume(volume or 1)
     src:setPitch((pitch or 1) + (soundRng:random() * 2 - 1) * (pitchVariation or 0.1))

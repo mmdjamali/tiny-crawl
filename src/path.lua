@@ -49,11 +49,12 @@ end
 local function getField(room, x, y, hw, hh)
     local sx, sy = tileOf(x, y)
     local key = sx .. "," .. sy .. "," .. hw
-    if not room.fields or room.fieldProps ~= #room.props then
-        room.fields, room.fieldProps = {}, #room.props
+    if not room.fields or room.fieldProps ~= #room.props or room.fieldCount > 40 then   -- forget old ones now and then
+        room.fields, room.fieldProps, room.fieldCount = {}, #room.props, 0
     end
     if not room.fields[key] then
         room.fields[key] = makeField(room, sx, sy, hw, hh)
+        room.fieldCount = room.fieldCount + 1
     end
     return room.fields[key]
 end

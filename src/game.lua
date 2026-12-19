@@ -17,11 +17,13 @@ local crt = require("src.crt")
 local powers = require("src.powers")
 local roulette = require("src.roulette")
 local powermenu = require("src.powermenu")
+local endless = require("src.endless")
 
 local game = {}
 
 game.W, game.H = 320, 180                  -- virtual resolution
-game.OX, game.OY = 16, 18                  -- where the room is drawn on screen
+game.OX, game.OY = 16, 18                  -- where the room is drawn on screen (the camera moves it)
+game.mode = "forest"                       -- or "endless"
 local IRIS_TIME = 0.45
 local BOSS_EVERY = 5                       -- a boss guards every 5th floor
 local BANNER_TIME = 2.6
@@ -32,6 +34,7 @@ function game.load()
     game.lightCanvas = love.graphics.newCanvas(game.W, game.H)
     game.state = "title"
     game.time = 0
+    endless.load()
     game.newRun()
     game.room.props = {}   -- keep the title screen clean
 end
@@ -47,12 +50,10 @@ function game.newRun()
     game.chestQueue, game.roulette = {}, nil
     game.deathPlayed = false
     game.hud = Hud.new()
-    local net = require("src.net")
-    game.player = Player.new(Room.DOOR_X * 16 + 8, (Room.H - 2) * 16 + 10, assets.T.hero,
-        net.active and net.ctl[1] or input, game.hud)
+    game.endless = game.mode == "endless" and endless.new() or nil
+    game.player = Player.new(Room.DOOR_X * 16 + 8, (Room.H - 2) * 16 + 10, assets.T.hero, input, game.hud)
     game.players = { game.player }
-    if net.active then game.addPlayer2(net.ctl[2])
-    elseif input.p2 then game.addPlayer2() end   -- player 2 stays in after a restart
+    if input.p2 and not game.endless then game.addPlayer2() end   -- player 2 stays in after a restart
     game.enterRoom()
 end
 
@@ -61,9 +62,9 @@ end
 -- (any gamepad, if player 1 is on keyboard/mouse). Same screen, shared
 -- gold; each has their own health, weapon and arrows.
 ------------------------------------------------------------------------
-function game.addPlayer2(ctl)
+function game.addPlayer2()
     local p1 = game.player
-    local p2 = Player.new(p1.x + 12, p1.y, assets.T.hero2, ctl or input.p2, Hud.new())
+    local p2 = Player.new(p1.x + 12, p1.y, assets.T.hero2, input.p2, Hud.new())
     p2.maxHp = p2.maxHp + game.has("heart")
     p2.hp = p2.maxHp
     game.players[2] = p2
@@ -71,7 +72,7 @@ function game.addPlayer2(ctl)
 end
 
 function game.tryJoin(js, button)
-    if button ~= "start" or input.p2 or game.state ~= "play" or require("src.net").active then return false end
+    if button ~= "start" or input.p2 or game.endless or game.state ~= "play" then return false end
     if input.device == "pad" and input.lastPad == js then return false end   -- that's player 1's pad
     input.p2, input.p2pad = input.padController(js), js
     local p2 = game.addPlayer2()
@@ -137,7 +138,8 @@ function game.dropCoin(x, y) table.insert(game.pickups, items.pickup("coin", x, 
 function game.payChest(chest)
     game.gold = game.gold - chest.cost
     chest.cost, chest.paid = nil, true
-    game.chestCost = math.floor(game.chestCost * 1.5)
+    game.chestCost = math.floor(game.chestCost * (game.endless and endless.CHEST_GROW or 1.5))
+    for _, c in ipairs(game.chests) do if c.cost then c.cost = game.chestCost end end
     game.hud:onGold()
     assets.play("coins", 0.6)
 end
@@ -164,7 +166,7 @@ function game.allDead()
 end
 
 -- Which monsters can appear on each floor. Deeper = more and nastier.
-local function pickEnemy(depth)
+function game.pickEnemy(depth)
     local pool = { "slime", "slime", "bat" }
     if depth >= 2 then table.insert(pool, "spider") end
     if depth >= 3 then table.insert(pool, "bat") end
@@ -175,7 +177,8 @@ end
 
 function game.enterRoom()
     fx.reset()
-    game.room = Room.new(game.depth, { boss = game.isBossFloor(game.depth) })
+    game.room = Room.new(game.depth, { boss = not game.endless and game.isBossFloor(game.depth),
+        endless = game.endless and { endless.W, endless.H } })
     game.room.nextIsBoss = game.isBossFloor(game.depth + 1)
     game.boss = nil
     game.banner = nil
@@ -189,7 +192,7 @@ function game.enterRoom()
     game.spawnTimer = 0.5        -- short calm before monsters appear
     game.spawned = false
     powers.enterRoom(game)
-    if game.depth >= 2 and not game.room.boss and love.math.random() < 0.7 then
+    if not game.endless and game.depth >= 2 and not game.room.boss and love.math.random() < 0.7 then
         game.room:scatter(1, function(cx, cy)
             table.insert(game.chests, items.chest(cx * 16 + 8, cy * 16 + 13, { cost = game.chestCost }))
         end)
@@ -203,7 +206,35 @@ function game.enterRoom()
             p.dead, p.deathT, p.hp, p.invuln = false, 0, 2, 1
         end
     end
+    if game.endless then
+        local p = game.player
+        p.x, p.y = game.room.W * 8, game.room.H * 8
+        p.vy = 0
+        game.spawned = true
+        table.insert(game.chests, items.chest(p.x, p.y - 26))     -- a free one to start with
+    end
+    game.updateCamera()
 end
+
+-- THE CAMERA. A clearing fits on the screen, so there it never moves. On the
+-- big map it glides after the hero and stops at the edge of the forest.
+-- Call it without dt to jump straight there.
+function game.updateCamera(dt)
+    if not game.endless then
+        game.OX, game.OY = 16, 18
+    else
+        local p, room = game.player, game.room
+        local x = util.clamp(game.W / 2 - p.x, game.W - room.W * 16 - 16, 16)
+        local y = util.clamp(game.H / 2 + 4 - p.y, game.H - room.H * 16 - 2, 18)
+        game.camX = dt and util.damp(game.camX, x, 9, dt) or x
+        game.camY = dt and util.damp(game.camY, y, 9, dt) or y
+        game.OX, game.OY = math.floor(game.camX + 0.5), math.floor(game.camY + 0.5)
+    end
+    game.room.view.x, game.room.view.y = -game.OX, -game.OY
+end
+-- How much health one hit takes from a hero.
+function game.hitDamage() return game.endless and endless.hitDamage(game.endless.t) or 1 end
+function game.visible(x, y) return game.room:inView(x, y) end
 
 function game.spawnEnemies()
     game.spawned = true
@@ -211,7 +242,7 @@ function game.spawnEnemies()
     local count = math.min(2 + game.depth, 14)
     for i = 1, count do
         local x, y = game.room:randomFloor(game.player.x, game.player.y, 70)
-        local e = Enemy.new(pickEnemy(game.depth), x, y, game.depth)
+        local e = Enemy.new(game.pickEnemy(game.depth), x, y, game.depth)
         e.spawnT = -i * 0.08     -- stagger them so they pop in one by one
         table.insert(game.enemies, e)
     end
@@ -220,7 +251,7 @@ end
 -- The boss drops in at the middle of the room.
 function game.spawnBoss()
     local kind, loop = Boss.forDepth(game.depth)
-    game.boss = Boss.new(kind, Room.W * 8, 4 * 16 + 12, loop)
+    game.boss = Boss.new(kind, Room.W * 8, 4 * 16 + 12, loop, game.room)
     if #game.players > 1 then   -- two heroes hit twice as often
         local b = game.boss
         b.maxHp = math.floor(b.maxHp * 1.5)
@@ -251,6 +282,10 @@ function game:onBossKilled(b)
     end
     for _ = 1, 2 do table.insert(game.pickups, items.pickup("potion", b.x, b.y - 4)) end
     for _ = 1, 6 do table.insert(game.arrows, arrows.loose(b.x, b.y - 6)) end
+    if game.endless then
+        game.endless.kills = game.endless.kills + 1
+        table.insert(game.chests, items.chest(b.x, b.y, { min = 2 }))
+    end
     game.banner = { t = 0, name = "VICTORY", title = b.def.name .. " is defeated", win = true }
 end
 
@@ -279,6 +314,7 @@ end
 
 -- Called by enemies/props so drops happen in one place.
 function game:onEnemyKilled(e, x, y)
+    if game.endless then game.endless.kills = game.endless.kills + 1 end
     game.power("onKill", e)
     if game.streakLevel() > 0 then game.dropCoin(e.x, e.y - 2) end   -- on fire: a bonus coin
     for _ = 1, e.def.gold + love.math.random(0, 1) do
@@ -309,7 +345,7 @@ end
 -- Is the fight already won? Enemies playing their death animation count as
 -- beaten, and a boss takes its minions with it.
 function game.fightWon()
-    if not game.spawned then return false end
+    if not game.spawned or game.endless then return false end   -- an endless fight is never won
     if game.boss then return game.boss.dead or game.boss.dyingT ~= nil end
     for _, e in ipairs(game.enemies) do
         if not e.dead and not e.dyingT then return false end
@@ -359,6 +395,7 @@ local MENU = {
     end },
     { label = function() return "QUIT TO TITLE" end, run = function()
         game.state = "title"
+        game.mode = "forest"
         game.newRun()
         game.room.props = {}
     end },
@@ -366,53 +403,21 @@ local MENU = {
 game.menuRects = {}   -- filled by draw; touch.lua taps against it
 game.menuSel = 1
 
--- TITLE MENU: single player, host, any LAN games heard, or type an IP.
-game.ipText, game.typing = "", false
-local function startSolo()
+-- TITLE MENU: pick a mode.
+local function startRun(mode)
     assets.jingle("start", 0.5)
+    game.mode = mode
     game.newRun()
     game.state = "play"
     game.iris = { phase = "in", t = 0 }
 end
-local function titleMenu()
-    local net = require("src.net")
-    if net.busy() then return { { label = function() return "CANCEL" end, run = function() net.stop() end } } end
-    local m = {
-        { label = function() return "SINGLE PLAYER" end, run = startSolo },
-        { label = function() return "HOST LAN GAME" end, run = net.host },
-    }
-    local ips = {}
-    for ip in pairs(net.found) do ips[#ips + 1] = ip end
-    table.sort(ips)
-    for _, ip in ipairs(ips) do
-        m[#m + 1] = { label = function() return "JOIN " .. ip end, run = function() net.join(ip) end }
-    end
-    m[#m + 1] = { label = function()
-        if not game.typing then return "JOIN BY IP" end
-        return "IP: " .. game.ipText .. (math.floor(game.time * 2) % 2 == 0 and "_" or " ")
-    end, run = function()
-        game.typing = true
-        love.keyboard.setTextInput(true)   -- phones show their keyboard
-    end }
-    return m
-end
-local function currentMenu() return game.state == "title" and titleMenu() or MENU end
-
-local function stopTyping()
-    game.typing = false
-    if input.isMobile then love.keyboard.setTextInput(false) end
-end
-function game.typeText(t)
-    game.ipText = (game.ipText .. t:gsub("[^%d%.]", "")):sub(1, 15)
-end
-function game.typeKey(key)
-    if key == "backspace" then game.ipText = game.ipText:sub(1, -2)
-    elseif key == "escape" then stopTyping()
-    elseif key == "return" or key == "kpenter" then
-        stopTyping()
-        if game.ipText ~= "" then require("src.net").join(game.ipText) end
-    end
-end
+local TITLE_MENU = {
+    { label = function()
+        return "ENDLESS" .. (endless.best > 0 and "   BEST " .. endless.clock(endless.best) or "")
+    end, run = function() startRun("endless") end },
+    { label = function() return "FOREST RUN" end, run = function() startRun("forest") end },
+}
+local function currentMenu() return game.state == "title" and TITLE_MENU or MENU end
 
 function game.menuActivate(i)
     game.menuSel = i
@@ -427,14 +432,12 @@ function game.update(dt)
     if game.state == "title" then
         game.room:update(dt)
         fx.update(dt)
-        local n = #titleMenu()
+        local n = #TITLE_MENU
         game.menuSel = util.clamp(game.menuSel, 1, n)
-        if not game.typing then
-            if input.consume("up") then game.menuSel = (game.menuSel - 2) % n + 1 end
-            if input.consume("down") then game.menuSel = game.menuSel % n + 1 end
-            local a, b = input.consume("start"), input.consume("attack")
-            if a or b then game.menuActivate(game.menuSel) end
-        end
+        if input.consume("up") then game.menuSel = (game.menuSel - 2) % n + 1 end
+        if input.consume("down") then game.menuSel = game.menuSel % n + 1 end
+        local a, b = input.consume("start"), input.consume("attack")
+        if a or b then game.menuActivate(game.menuSel) end
         return
     end
 
@@ -442,14 +445,13 @@ function game.update(dt)
         powermenu.update(game)
         return
     end
-    if game.state == "play" and not require("src.net").active and input.consume("powers") then
+    if game.state == "play" and input.consume("powers") then
         powermenu.open(game)
         return
     end
 
     -- pause / unpause (Esc, P, or START on a controller)
-    local net = require("src.net")   -- no pausing a LAN game: the other side keeps going
-    if not net.active and (input.consume("pause") or (input.p2 and input.p2.consume("pause"))) then
+    if input.consume("pause") or (input.p2 and input.p2.consume("pause")) then
         if game.state == "play" then
             setPaused(true)
         elseif game.state == "paused" then
@@ -469,12 +471,7 @@ function game.update(dt)
 
     game.updateStreak(dt)   -- up here, so chest spins and hit freezes don't stop it
 
-    local restart
-    if net.active then   -- in LAN play only the synced controllers count
-        restart = game.players[1].ctl.consume("start") or (game.players[2] and game.players[2].ctl.consume("start"))
-    else
-        restart = input.consume("start")
-    end
+    local restart = input.consume("start")
     if game.state == "dead" and restart then
         assets.play("select", 0.6)
         game.newRun()
@@ -524,6 +521,7 @@ function game.update(dt)
     end
 
     for _, p in ipairs(game.players) do p:update(dt, game) end
+    game.updateCamera(dt)
     game.room:update(dt, game.players)
     for _, e in ipairs(game.enemies) do e:update(dt, game) end
     powers.update(dt, game)
@@ -547,7 +545,9 @@ function game.update(dt)
     fx.update(dt)
     for _, p in ipairs(game.players) do p.hud:update(dt, game, p) end
 
-    if not game.spawned then
+    if game.endless then
+        endless.update(dt, game)
+    elseif not game.spawned then
         game.spawnTimer = game.spawnTimer - dt
         if game.spawnTimer <= 0 then game.spawnEnemies() end
     elseif not game.cleared and #game.enemies == 0 then
@@ -595,13 +595,16 @@ function game.update(dt)
             game.deathPlayed = true
             assets.jingle("death", 0.5)
         end
-        if t > 1.2 then game.state = "dead" end
+        if t > 1.2 then
+            game.state = "dead"
+            if game.endless then endless.finish(game) end
+        end
     end
 end
 
 function game.onControllerLost(js)
     if js and js == input.p2pad then return game.removePlayer2() end
-    if game.state == "play" and not require("src.net").active then setPaused(true) end
+    if game.state == "play" then setPaused(true) end
 end
 
 ------------------------------------------------------------------------
@@ -619,9 +622,12 @@ local function drawLighting(lights)
     love.graphics.setBlendMode("add")
     local gw = assets.glow:getWidth()
     for _, l in ipairs(lights) do
-        local s = l.r * 2 / gw
-        love.graphics.setColor(l.color[1] * l.power, l.color[2] * l.power, l.color[3] * l.power, 1)
-        love.graphics.draw(assets.glow, game.OX + l.x - l.r, game.OY + l.y - l.r, 0, s, s)
+        local x, y = game.OX + l.x - l.r, game.OY + l.y - l.r
+        if x < game.W and y < game.H and x + l.r * 2 > 0 and y + l.r * 2 > 0 then   -- skip lights off screen
+            local s = l.r * 2 / gw
+            love.graphics.setColor(l.color[1] * l.power, l.color[2] * l.power, l.color[3] * l.power, 1)
+            love.graphics.draw(assets.glow, x, y, 0, s, s)
+        end
     end
     love.graphics.pop()
 
@@ -649,8 +655,8 @@ local function drawWorld()
     if game.state ~= "title" then
         for _, p in ipairs(game.players) do p:collectDrawables(list) end
     end
-    for _, e in ipairs(game.enemies) do e:collectDrawables(list) end
-    for _, it in ipairs(game.pickups) do it:collectDrawables(list) end
+    for _, e in ipairs(game.enemies) do if e.isBoss or game.visible(e.x, e.y) then e:collectDrawables(list) end end
+    for _, it in ipairs(game.pickups) do if game.visible(it.x, it.y) then it:collectDrawables(list) end end
     for _, c in ipairs(game.chests) do c:collectDrawables(list) end
     for _, a in ipairs(game.arrows) do a:collectDrawables(list) end
     for _, s in ipairs(game.shots) do s:collectDrawables(list) end
@@ -749,9 +755,7 @@ local function drawTitle()
         shadowText(ch, x, y, font, { 1, 0.85, 0.5 })
         x = x + font:getWidth(ch)
     end
-    drawMenu(titleMenu(), 56, 150, 17)
-    local net = require("src.net")
-    if net.status then centerText(net.status, 6, assets.font, { 0.7, 0.8, 1 }) end
+    drawMenu(TITLE_MENU, 74, 150, 21)
     local controls
     if input.device == "touch" then
         controls = { "left side: move    right side: attack, dash, swap", "tap ATTACK to auto-aim, drag it to aim yourself" }
@@ -863,6 +867,7 @@ function game.draw()
     local p2 = game.players[2]
     if p2 then p2.hud:draw(game, game.W, game.H, p2, 15) end
     powers.drawHud(game.powers, p2 and 33 or 19)
+    if game.endless then endless.drawPointers(game) end
     drawBanner()
 
     if game.cleared and game.room.doorAnim >= 1 and not game.iris then
@@ -874,9 +879,6 @@ function game.draw()
         love.graphics.setColor(1, 1, 1)
     end
 
-    if require("src.net").waiting then
-        centerText("waiting for the other player...", 80, assets.font, { 1, 0.9, 0.5 })
-    end
     if game.state == "paused" then
         love.graphics.setColor(0, 0, 0, 0.6)
         love.graphics.rectangle("fill", 0, 0, game.W, game.H)
@@ -891,7 +893,14 @@ function game.draw()
         love.graphics.setColor(0.05, 0, 0.03, 0.7)
         love.graphics.rectangle("fill", 0, 0, game.W, game.H)
         centerText("YOU FELL", 60, assets.bigFont, { 1, 0.4, 0.4 })
-        centerText("forest " .. game.depth .. "   gold " .. game.gold, 88, assets.font, { 0.9, 0.85, 0.7 })
+        local E = game.endless
+        if E then
+            centerText("you lasted " .. endless.clock(E.t) .. "   kills " .. E.kills, 88, assets.font, { 0.9, 0.85, 0.7 })
+            centerText(E.record and "NEW RECORD!" or "best " .. endless.clock(endless.best), 138, assets.font,
+                E.record and { 1, 0.9, 0.4 } or { 0.6, 0.55, 0.7 })
+        else
+            centerText("forest " .. game.depth .. "   gold " .. game.gold, 88, assets.font, { 0.9, 0.85, 0.7 })
+        end
         if game.streak.best > 1 then
             centerText("best streak: " .. game.streak.best .. " hits", 100, assets.font, { 1, 0.65, 0.3 })
         end

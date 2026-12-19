@@ -17,9 +17,10 @@ local path = require("src.path")
 local Boss = {}
 Boss.__index = Boss
 
--- The room's walkable floor in pixels (walls are around it).
-local MIN_X, MAX_X = 16, 18 * 16 - 16
-local MIN_Y, MAX_Y = 32, 9 * 16
+-- The room's walkable floor in pixels (walls are around it). Boss.new sets
+-- the other two, since rooms come in different sizes.
+local MIN_X, MIN_Y = 16, 32
+local MAX_X, MAX_Y
 
 Boss.types = {
     cyclops = {
@@ -58,7 +59,8 @@ function Boss.forDepth(depth)
     return kind, loop
 end
 
-function Boss.new(kind, x, y, loop)
+function Boss.new(kind, x, y, loop, room)
+    MAX_X, MAX_Y = room.W * 16 - 16, (room.H - 1) * 16
     local def = Boss.types[kind]
     local self = setmetatable({}, Boss)
     self.kind, self.bossKind, self.def = "boss", kind, def
@@ -408,7 +410,7 @@ function Boss:update(dt, game)
     elseif s == "summonWind" then
         if self.timer <= 0 then
             for _ = 1, self.rage and 3 or 2 do
-                local x, y = room:randomFloor(p.x, p.y, 50)
+                local x, y = room:randomFloor(p.x, p.y, 50, room.endless and 120 or nil)
                 local e = Enemy.new(util.choose({ "bat", "slime", "bat" }), x, y)
                 e.minion = true
                 table.insert(game.enemies, e)
@@ -426,7 +428,7 @@ function Boss:update(dt, game)
             self.hidden = true
             self.alpha = 0
             fx.burst(self.x, self.y - 10, { count = 14, speed = 50, up = 40, colors = self.def.colors, gravity = 0, life = 0.5 })
-            local x, y = room:randomFloor(p.x, p.y, 90)
+            local x, y = room:randomFloor(p.x, p.y, 90, room.endless and 130 or nil)
             self.x, self.y = clampToFloor(x, y, self.hw, self.hh)
             unstick(self, room)
             setState(self, "fadeIn", 0.4)
