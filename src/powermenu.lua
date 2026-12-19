@@ -101,7 +101,7 @@ function menu.draw(game)
     center(d.name, 96, assets.bigFont, color)
     center(d.rarity .. ": " .. d.desc, 115, assets.font, { 0.85, 0.83, 0.92 })
     if owned > 0 then
-        center("level " .. owned .. ": " .. d.now(owned), 126, assets.font, { 1, 0.9, 0.5 })
+        center("level " .. owned .. ": " .. d.now(owned, S), 126, assets.font, { 1, 0.9, 0.5 })
     else
         center("not found yet this run", 126, assets.font, { 0.5, 0.47, 0.6 })
     end

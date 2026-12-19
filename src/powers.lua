@@ -4,7 +4,8 @@
 --   id      short unique name
 --   rarity  "common", "rare", "epic" or "legendary"
 --   max     optional: how many you can stack. Ours have no limit
---   now     text for the POWERS screen: what n of them give you
+--   now     text for the POWERS screen: what n of them give you (it also gets S,
+--           the collection, if you need to look something up)
 --   icon    9x9 pixel art, one letter per pixel (see COLORS)
 -- Then add one or more "hooks": functions the game calls when something
 -- happens. `n` is how many of this power you own, so use it to make
@@ -382,6 +383,15 @@ powers.list = {
         end,
     },
     {
+        id = "phoenix", name = "PHOENIX FEATHER", rarity = "legendary", desc = "come back to life once",
+        now = function(n, S)
+            local left = n - S.revived
+            return left == 0 and "used up, find another one" or left .. (left == 1 and " life left" or " lives left")
+        end,
+        icon = { ".......RO", "......ROY", ".....ROYO", "....ROYO.", "...ROYOR.", "..ROYOR..", "..RYOR...", ".N.RR....", "N........" },
+        -- see powers.revive below
+    },
+    {
         id = "moon", name = "MOON BLADE", rarity = "legendary", desc = "your sword throws waves of light",
         now = function(n) local m = moon(n) return show(m.damage) .. " damage, reach " .. m.reach .. (m.waves > 1 and ", " .. m.waves .. " waves" or "") end,
         icon = { "...YYY...", ".YYY.....", ".YYW.....", "YYW......", "YYW......", "YYW......", ".YYW...Y.", ".YYYYYY..", "...YYY..." },
@@ -407,7 +417,7 @@ for _, d in ipairs(powers.list) do powers.byId[d.id] = d end
 -- the collection you carry during one run (shared by both players)
 ------------------------------------------------------------------------
 function powers.new()
-    return { n = {}, order = {}, t = 0, hits = 0, kills = 0, opened = 0,
+    return { n = {}, order = {}, t = 0, hits = 0, kills = 0, opened = 0, revived = 0,
         flames = {}, bees = {}, bolts = {}, waves = {} }
 end
 
@@ -443,6 +453,20 @@ function powers.block(game, p)
     fx.text(p.x, p.y - 24, "BLOCKED!", COLORS.Y)
     fx.shake(0.25)
     assets.play("win2", 0.35, 0.05, 1.2)
+    return true
+end
+
+-- Player p has no health left. True if a Phoenix Feather brings them back.
+function powers.revive(game, p)
+    local S = game.powers
+    if game.has("phoenix") <= S.revived then return false end
+    S.revived = S.revived + 1
+    p.hp, p.invuln = math.ceil(p.maxHp / 2), 2.5
+    p.hud:onHeal()
+    explode(game, p.x, p.y, 75, 3 + 2 * game.has("phoenix"))
+    fx.ring(p.x, p.y, 75, 0.6, COLORS.Y)
+    fx.text(p.x, p.y - 26, "REBORN!", COLORS.O)
+    assets.play("win2", 0.6, 0)
     return true
 end
 

@@ -320,7 +320,7 @@ function Player:hurt(fromX, fromY, game)
     assets.play("hurt", 0.8)
     self.hud:onHurt()
     game.power("onHurt", self)
-    if self.hp <= 0 then
+    if self.hp <= 0 and not powers.revive(game, self) then
         self.dead = true
         self.vx, self.vy = 0, 0
         fx.freeze(0.25)
