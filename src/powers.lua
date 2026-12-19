@@ -531,7 +531,7 @@ function powers.update(dt, game)
                 powers.damage(e, w.damage, w.x - w.dx * 20, w.y - w.dy * 20, game)
             end
         end
-        if w.life <= 0 or game.room:isSolidAt(w.x, w.y + 6) then
+        if w.life <= 0 or game.room:blocksShot(w.x, w.y + 6) then
             fx.burst(w.x, w.y, { count = 5, speed = 40, up = 20, life = 0.3, size = 1, colors = { COLORS.Y, COLORS.W } })
             table.remove(S.waves, i)
         end

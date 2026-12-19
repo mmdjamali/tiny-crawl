@@ -219,6 +219,10 @@ function Room:isSolidAt(px, py)
     return self:propAt(cx, cy) ~= nil
 end
 
+-- What stops arrows, and how fast you can walk somewhere (1 = normal).
+-- The hex island has its own answers.
+function Room:blocksShot(px, py) return self:isSolidAt(px, py) end
+function Room:speedAt() return 1 end
 
 -- Does a box centered at (x, y) with half-size (hw, hh) touch anything solid?
 function Room:boxHits(x, y, hw, hh)

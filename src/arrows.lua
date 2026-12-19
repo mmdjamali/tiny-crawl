@@ -119,7 +119,7 @@ function Arrow:update(dt, game)
                 self:drop()
                 return
             end
-            if game.room:isSolidAt(nx, ny) then
+            if game.room:blocksShot(nx, ny) then
                 self:stick()
                 return
             end

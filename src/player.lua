@@ -131,6 +131,7 @@ function Player:update(dt, game)
         local slow = 1
         if self.attackT < SWING_TIME then slow = 0.45 end   -- slower while swinging
         if self.charge then slow = 0.5 end                    -- and while drawing the bow
+        slow = slow * game.room:speedAt(self.x, self.y)       -- and in mud
         local top = SPEED * slow * powers.speed(game.has("boots"))
         local tx, ty = mx * top, my * top
         local rate = (mx ~= 0 or my ~= 0) and ACCEL or FRICTION
