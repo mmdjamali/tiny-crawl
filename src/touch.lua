@@ -78,6 +78,13 @@ function touch.pressed(id, wx, wy, game)
         return
     end
 
+    -- tap a chest you're standing next to: open it
+    local chest = game.player.nearChest
+    if chest and math.abs(x - game.OX - chest.x) < 24 and y - game.OY < chest.y + 8 and y - game.OY > chest.y - 46 then
+        input.trigger("use")
+        return
+    end
+
     for name, b in pairs(buttons) do
         if hit(b, x, y) then
             owners[id] = name
