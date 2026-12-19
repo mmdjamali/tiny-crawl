@@ -18,5 +18,6 @@ function love.conf(t)
     if love._os == "Android" or love._os == "iOS" then
         t.window.fullscreen = true
         t.window.resizable = false
+        t.window.usedpiscale = false   -- count real pixels, so ours stay sharp
     end
 end
