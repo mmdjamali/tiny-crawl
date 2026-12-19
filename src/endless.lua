@@ -84,7 +84,11 @@ local function spawn(game, kind, side)
     local x, y = endless.spot(game, side, Enemy.types[kind].flying)
     if not x then return end
     if game.room.island then kind = game.room:localKind(kind, x, y) end
-    table.insert(game.enemies, Enemy.new(kind, x, y, endless.threat(game.endless.t)))
+    local pack = Enemy.types[kind].pack or 1         -- some kinds come in groups
+    game.endless.owed = game.endless.owed - (pack - 1)      -- a group costs as much as that many monsters
+    for i = 1, pack do
+        table.insert(game.enemies, Enemy.new(kind, x + (i - 1) * 12, y + (i - 1) % 2 * 8, endless.threat(game.endless.t)))
+    end
 end
 
 local function note(E, text) E.note, E.noteT = text, 2.5 end

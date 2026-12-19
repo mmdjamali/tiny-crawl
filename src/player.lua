@@ -135,6 +135,7 @@ function Player:update(dt, game)
         local top = SPEED * slow * powers.speed(game.has("boots"))
         local tx, ty = mx * top, my * top
         local rate = (mx ~= 0 or my ~= 0) and ACCEL or FRICTION
+        rate = rate * game.room:gripAt(self.x, self.y)        -- ice: slow to start, slow to stop
         self.vx = util.approach(self.vx, tx, rate * dt)
         self.vy = util.approach(self.vy, ty, rate * dt)
     end

@@ -36,11 +36,12 @@ screen point to chests (yellow: you can afford it) and the boss (red). Your long
 (GROUND, at the top). For the last 15 it cracks and shakes, and a green arrow points to safe
 ground. Then it falls with everything on it: chests and coins are lost, and monsters count as
 kills and drop their coins next to you. Falling costs 2 health. New hexagons rise around you.
-Four biomes:
+Five biomes:
 - **Forest:** the normal one.
 - **Swamp:** mud slows you down, oozes split in two, rats and green ghosts.
 - **Desert:** cactuses hurt whoever touches them (knock monsters into them!) and everything is faster.
 - **Snowy forest:** lots of trees, so fights are tight, and monsters are tougher.
+- **Frozen lake:** you slide on ice, and spirits come in packs of three.
 
 Monsters get
 stronger with time, like in endless mode. There are no bosses here yet.

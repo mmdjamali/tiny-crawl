@@ -15,7 +15,7 @@ Room.DOOR_X = 9                  -- column of the way out, at the top
 local DAYLIGHT = { 0.74, 0.72, 0.78 }
 local DUSK = { 0.56, 0.44, 0.56 }   -- boss clearings are darker
 
-local STRONG = { tree = true, pine = true }     -- these can't be broken
+local STRONG = { tree = true, pine = true, boulder = true }     -- these can't be broken
 local function newProp(kind, cx, cy)
     return {
         kind = kind, tile = T[kind], cx = cx, cy = cy,
@@ -226,6 +226,7 @@ end
 -- The hex island has its own answers.
 function Room:blocksShot(px, py) return self:isSolidAt(px, py) end
 function Room:speedAt() return 1 end
+function Room:gripAt() return 1 end        -- less than 1 = slippery
 
 -- Does a box centered at (x, y) with half-size (hw, hh) touch anything solid?
 function Room:boxHits(x, y, hw, hh)

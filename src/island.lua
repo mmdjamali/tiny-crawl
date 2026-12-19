@@ -52,10 +52,16 @@ Island.biomes = {
         props = { "pine", "pine", "pine", "pine", "pine", "pine", "log" }, count = { 15, 20 },
         plants = { T.snowFern }, puddles = 0, fireflies = 2, weather = "snow",
         monsters = { slime = "iceslime", spider = "snowspider" } },
+    -- the frozen lake: open, but you slide
+    ice = { ground = { T.snow, T.snowDots, T.snowDots }, tint = { 1, 1, 1 }, cliff = { 0.75, 1.5, 2.3 },
+        props = { "pine", "pine", "pine", "boulder", "log" }, plants = { T.snowFern },
+        puddles = 4, puddle = "ice", fireflies = 0, weather = "snow",
+        monsters = { slime = "iceslime", spider = "snowspider", bat = "spirit" } },
 }
-local BIOME_LIST = { "forest", "swamp", "desert", "snow" }
+local BIOME_LIST = { "forest", "swamp", "desert", "snow", "ice" }
 local PATCHES = {
     mud = { tiles = { T.dirt + 13 }, tint = { 0.4, 0.34, 0.27 }, speed = 0.55 },      -- you walk slowly
+    ice = { tiles = { T.ice, T.ice, T.iceShine }, tint = { 1, 1, 1 }, grip = 0.12 },   -- you slide
 }
 
 -- The island floats in the middle of an enormous empty map, so you can walk
@@ -214,6 +220,11 @@ function Island:speedAt(px, py)
     local c = self:cellAt(px, py)
     return c and c.patch and c.patch.speed or 1
 end
+function Island:gripAt(px, py)
+    local c = self:cellAt(px, py)
+    return c and c.patch and c.patch.grip or 1
+end
+
 -- The swamp has its own version of some monsters.
 function Island:localKind(kind, x, y)
     local h = self.byKey[hexKey(hexOfTile(math.floor(x / 16), math.floor(y / 16)))]
