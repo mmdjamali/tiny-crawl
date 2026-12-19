@@ -13,6 +13,7 @@ local assets = require("src.assets")
 local util = require("src.util")
 local input = require("src.input")
 local Hud = require("src.hud")
+local powermenu = require("src.powermenu")
 
 local touch = {}
 
@@ -67,6 +68,10 @@ function touch.pressed(id, wx, wy, game)
             if inRect(r, x, y) then game.menuActivate(i) return end
         end
         if game.state == "paused" then input.trigger("pause") end   -- tap anywhere else to resume
+        return
+    elseif game.state == "powers" then
+        local i = powermenu.slotAt(x, y)
+        if i then powermenu.sel = i else powermenu.close(game) end
         return
     elseif game.state ~= "play" then
         input.trigger("start")        -- title / game over: tap to continue

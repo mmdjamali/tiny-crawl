@@ -20,13 +20,17 @@ local keys = {
     start = { "return", "space" },
     pause = { "escape", "p" },
     swap = { "q", "tab", "l" },
+    powers = { "e", "i" },
 }
 local buttons = {
     attack = { "x", "rightshoulder" },
     dash = { "a", "b", "leftshoulder" },
     start = { "a", "start" },
-    pause = { "start", "back" },
+    pause = { "start" },
+    powers = { "back" },
     swap = { "y" },
+    -- for menus
+    up = { "dpup" }, down = { "dpdown" }, left = { "dpleft" }, right = { "dpright" },
 }
 local mouseButtons = { [1] = { "attack", "start" }, [2] = { "dash" } }
 
@@ -292,12 +296,12 @@ end
 function input.label(action)
     if input.device == "touch" then return "TAP" end
     if input.device == "pad" then
-        return ({ start = "A", attack = "X", dash = "A", pause = "START", swap = "Y" })[action]
+        return ({ start = "A", attack = "X", dash = "A", pause = "START", swap = "Y", powers = "BACK" })[action]
     end
     if (action == "attack" or action == "start") and input.mode == "mouse" then return "CLICK" end
     if action == "dash" and input.mode == "mouse" then return "RIGHT CLICK" end
     if action == "swap" and input.mode == "mouse" then return "WHEEL" end
-    return ({ start = "SPACE", attack = "J", dash = "K", pause = "ESC", swap = "Q" })[action]
+    return ({ start = "SPACE", attack = "J", dash = "K", pause = "ESC", swap = "Q", powers = "E" })[action]
 end
 
 function input.update(dt)

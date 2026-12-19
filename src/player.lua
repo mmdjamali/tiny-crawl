@@ -6,6 +6,7 @@ local fx = require("src.fx")
 local input = require("src.input")
 local arrows = require("src.arrows")
 local shots = require("src.shots")
+local powers = require("src.powers")
 
 local T = assets.T
 local Player = {}
@@ -23,6 +24,8 @@ local SWING_COOLDOWN = 0.26
 local SWING_REACH = 17
 local SWING_ARC = 1.9        -- radians either side of aim direction
 local DRAW_TIME = 0.55       -- seconds to fully draw the bow
+local QUICK_SHOT_WAIT = 0.4  -- rest after a quick tap shot...
+local FULL_SHOT_WAIT = 0.12  -- ...and after a full draw, so drawing pays off
 local START_ARROWS = 12
 
 -- sprite: which hero tile to draw (player 2 is a different knight).
@@ -107,6 +110,7 @@ function Player:update(dt, game)
         self.squash.v = self.squash.v - 8       -- stretch thin
         fx.dust(self.x, self.y, 5, 30)
         assets.play("dash", 0.6, 0.15)
+        game.power("onDash", self)
     end
 
     if self.dashT > 0 then
@@ -125,7 +129,8 @@ function Player:update(dt, game)
         local slow = 1
         if self.attackT < SWING_TIME then slow = 0.45 end   -- slower while swinging
         if self.charge then slow = 0.5 end                    -- and while drawing the bow
-        local tx, ty = mx * SPEED * slow, my * SPEED * slow
+        local top = SPEED * slow * powers.speed(game.has("boots"))
+        local tx, ty = mx * top, my * top
         local rate = (mx ~= 0 or my ~= 0) and ACCEL or FRICTION
         self.vx = util.approach(self.vx, tx, rate * dt)
         self.vy = util.approach(self.vy, ty, rate * dt)
@@ -176,6 +181,7 @@ function Player:update(dt, game)
         self.vy = self.vy + self.aimY * 70
         self.squash.v = self.squash.v + 4
         assets.play("swing", 0.55, 0.15)
+        game.power("onSwing", self)
     end
     if self.attackT > 0.02 and self.attackT < 0.13 then
         self:checkHits(game)
@@ -229,11 +235,12 @@ function Player:updateBow(dt, game)
         self.charge = nil
         if type(self.creak) == "userdata" then self.creak:stop() end
         self.creak = nil
-        self.attackCD = 0.12
+        self.attackCD = util.lerp(QUICK_SHOT_WAIT, FULL_SHOT_WAIT, power)
         self.arrows = self.arrows - 1
         local cx = self.x + self.aimX * 6
         local cy = self.y + self.aimY * 6
         table.insert(game.arrows, arrows.new(cx, cy, self.aimX, self.aimY, power))
+        game.power("onShoot", self, power)
         -- recoil: the bow snaps back, the hero gets pushed a little
         self.bowKick.v = self.bowKick.v - 40
         self.vx = self.vx - self.aimX * 40 * (0.5 + power)
@@ -274,7 +281,8 @@ function Player:checkHits(game)
             if inArc(ex, ey, e.hw + 2) then
                 self.hitList[e] = true
                 local kx, ky = util.norm(ex - cx, ey - cy)
-                e:hurt(1, kx, ky, game)
+                e:hurt(1 + 0.5 * game.has("blade"), kx, ky, game)
+                game.power("onHit", e)
             end
         end
     end
@@ -301,6 +309,7 @@ function Player:hurt(fromX, fromY, game)
     fx.burst(self.x, self.y - 6, { count = 10, speed = 50, colors = { { 0.85, 0.15, 0.2 }, { 0.6, 0.1, 0.15 } }, stain = true })
     assets.play("hurt", 0.8)
     self.hud:onHurt()
+    game.power("onHurt", self)
     if self.hp <= 0 then
         self.dead = true
         self.vx, self.vy = 0, 0
@@ -455,12 +464,12 @@ function Player:drawBow()
         local jitter = charge >= 1 and math.sin(self.idleT * 60) * 0.4 or 0
         local tipD = 10 - pull
         arrows.drawShape(nx + ax * (tipD + 1) + px * jitter, ny + ay * (tipD + 1) + py * jitter, angle, 1, charge >= 1)
-        -- draw-meter: a tiny bar under the hero
+        -- draw-meter: a tiny bar just below the health bar
         local w = 10
         love.graphics.setColor(0, 0, 0, 0.6)
-        love.graphics.rectangle("fill", math.floor(self.x - w / 2) - 1, math.floor(self.y + 3), w + 2, 3)
+        love.graphics.rectangle("fill", math.floor(self.x - w / 2) - 1, math.floor(self.y + 8), w + 2, 3)
         if charge >= 1 then love.graphics.setColor(1, 0.95, 0.5) else love.graphics.setColor(0.8, 0.8, 0.85) end
-        love.graphics.rectangle("fill", math.floor(self.x - w / 2), math.floor(self.y + 4), math.floor(w * charge + 0.5), 1)
+        love.graphics.rectangle("fill", math.floor(self.x - w / 2), math.floor(self.y + 9), math.floor(w * charge + 0.5), 1)
     end
     love.graphics.setColor(1, 1, 1)
 end

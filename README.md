@@ -1,7 +1,7 @@
 # Tiny Crawl
 
-A tiny top-down dungeon crawler made with [LÖVE](https://love2d.org) 11.5.
-Clear each room, open the chest, and take the door down to the next floor.
+A tiny top-down action roguelike made with [LÖVE](https://love2d.org) 11.5.
+Clear each forest clearing, open the chest to win a random power, and take the path deeper into the woods.
 
 Run it with `love .` from this folder.
 
@@ -12,26 +12,35 @@ Run it with `love .` from this folder.
 | Attack | J / X / Space | left click | X / RB / RT |
 | Dash (dodges damage) | K / C / Left Shift | right click | A / B / LB / LT |
 | Swap sword / bow | Q / Tab | mouse wheel or Q | Y |
-| Pause | Esc / P | Esc / P | Start / Back |
+| Pause | Esc / P | Esc / P | Start |
+| See your powers | E / I | E / I | Back |
 | Fullscreen | F11 | F11 | |
 | Old-TV (CRT) effect on/off | F2 | F2 | |
 
 **Bow:** hold attack to draw, release to shoot. A full draw (it sparkles) fires a
 2-damage arrow that pierces through enemies. Arrows stick in walls and can be picked
-back up. Any left in a room are gathered automatically when you leave. Chests and
-barrels drop more.
+back up. Any left in a clearing are gathered automatically when you leave. Chests,
+logs, barrels and beehives drop more.
 
-**Bosses:** every 5th floor is a boss arena. Floor 5 is Gruk the Cyclops (charges and
-ground slams), floor 10 is Krakka the Red Crab (scuttles and spits orbs), and floor 15 is
+**Chests and powers:** a free chest drops when a clearing is safe, and some clearings have
+another one you can buy with gold. Each one you buy makes the next cost more. Powers are
+common, rare, epic or legendary, and they level up with no limit. Boss chests are never common. Press attack
+to skip the spin.
+
+**Close call:** if the last enemy goes down at the same time as you, you get back up with
+1 health.
+
+**Bosses:** every 5th clearing is a boss arena. Forest 5 is Gruk the Cyclops (charges and
+ground slams), forest 10 is Krakka the Red Crab (scuttles and spits orbs), and forest 15 is
 Morveth the Hollow Shaman (teleports, rings of orbs, summons bats and slimes). After that
 they return with more health. Each boss gets angry at half health. Dash through
-shockwaves, hide behind tombstones, and slash orbs with the sword to destroy them.
-A red glow behind the door means a boss is next.
+shockwaves, hide behind trees, and slash orbs with the sword to destroy them.
+A red glow at the way out means a boss is next.
 
 **Two players:** during a run, press START on a second gamepad to join (any gamepad
 works if player 1 is on keyboard and mouse). Both play on the same screen and share gold.
-Each player has their own hearts, weapon and arrows, and monsters chase whoever is
-closest. A fallen player gets back up in the next room, and the run ends only when both
+Each player has their own health bar, weapon and arrows, and monsters chase whoever is
+closest. A fallen player gets back up in the next clearing, and the run ends only when both
 are down. Bosses have 50% more health with two players. Unplugging player 2's
 controller makes them leave.
 
@@ -52,11 +61,14 @@ On-screen prompts change to match, and the controller rumbles on hits.
 - `src/shots.lua`: the glowing orbs bosses throw
 - `src/arrows.lua`: arrows: flight, sticking in walls, pickup, pixel drawing
 - `src/items.lua`: coins, potions, chests
-- `src/room.lua`: room building, collision, door, torches, breakable props
+- `src/powers.lua`: every power you can win. Want to add one? Instructions are at the top
+- `src/roulette.lua`: the chest-opening spin
+- `src/powermenu.lua`: the screen that shows your powers
+- `src/room.lua`: builds the forest clearing: ground, trees, wind, way out, fireflies, props, collision
 - `src/fx.lua`: particles, screen shake, hit-stop, afterimages, floor stains
 - `src/touch.lua`: on-screen phone controls (joystick, buttons, auto-aim)
 - `src/input.lua`: keyboard, mouse and gamepad, aim modes, rumble
-- `src/hud.lua`: hearts, gold, floor counter
+- `src/hud.lua`: health bar under the hero, weapons, gold, forest counter
 - `src/crt.lua`: old-TV shader (scanlines, curvature, glow), F2 toggles
 - `src/util.lua`: math helpers, easing, springs
 

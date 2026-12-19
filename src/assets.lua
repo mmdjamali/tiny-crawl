@@ -24,6 +24,15 @@ assets.T = {
     slime = 108, bat = 120, ghost = 121, spider = 122,
     -- items
     sword = 104, potion = 115,
+    -- OUTDOORS: tiles from the second sheet, assets/town.png. Same layout,
+    -- but we add 200 so both sheets can share one list of numbers.
+    grass = 200, grassTufts = 201, grassFlowers = 202, stones = 243,
+    bush = 205, tree = 228, treeGold = 227,
+    tallTop = 204, tallBottom = 216,           -- a tall tree is two tiles
+    tallTopGold = 203, tallBottomGold = 215,
+    fern = 217, mushroom = 229,
+    log = 306, hive = 294, post = 247,
+    dirt = 212,   -- top-left of a 3x3 dirt patch (rows are 12 apart)
 }
 
 function assets.load()
@@ -36,9 +45,14 @@ function assets.load()
         assets.quads[i] = love.graphics.newQuad(cx * 16, cy * 16, 16, 16, sw, sh)
     end
 
-    -- Read the "void" color from tile 0 so the background matches the walls.
-    local data = love.image.newImageData("assets/dungeon.png")
-    assets.voidColor = { data:getPixel(4, 4) }
+    assets.townSheet = love.graphics.newImage("assets/town.png")
+    for i = 0, 131 do
+        local cx, cy = i % 12, math.floor(i / 12)
+        assets.quads[200 + i] = love.graphics.newQuad(cx * 16, cy * 16, 16, 16, assets.townSheet:getDimensions())
+    end
+
+    -- What you see behind everything: deep forest shade.
+    assets.voidColor = { 0.1, 0.16, 0.13 }
 
     -- Sounds: every folder in assets/sfx is a group; we pick a random
     -- file from the group each time so repeated sounds don't get boring.
@@ -65,6 +79,9 @@ function assets.load()
     assets.sfx.roarShort = { assets.synthRoar(3, 0.45), assets.synthRoar(4, 0.45) }
     assets.sfx.orb = {}
     for i = 1, 3 do table.insert(assets.sfx.orb, assets.synthOrb(i)) end
+
+    -- chest wins: one fanfare per rarity, common to legendary
+    for i = 1, 4 do assets.sfx["win" .. i] = { assets.synthWin(i) } end
 
     assets.music = {}
     for _, name in ipairs({ "start", "clear", "death" }) do
@@ -290,6 +307,34 @@ function assets.synthBowReady(variant)
     return toSource(samples, count, rate, 0.7)
 end
 
+-- SYNTHESIZED: slot machine win bells. Each note is a bell (a sine plus two
+-- quieter, higher ones) and they run up a happy major chord. Rarer wins
+-- play more notes, and the top two end on a chord that rings out.
+function assets.synthWin(order)
+    local rate = 44100
+    local steps = ({ { 0, 7 }, { 0, 4, 7, 12 }, { 0, 4, 7, 12, 16, 19, 24 },
+        { 0, 4, 7, 12, 7, 12, 16, 19, 16, 19, 24, 28, 24, 28, 31, 36 } })[order]
+    local gap = order == 4 and 0.075 or 0.07
+    local notes = {}
+    for i, s in ipairs(steps) do notes[i] = { at = (i - 1) * gap, semi = s, ring = 9 } end
+    if order >= 3 then
+        for _, s in ipairs({ 12, 16, 19, 24 }) do table.insert(notes, { at = #steps * gap, semi = s, ring = 3 }) end
+    end
+    local duration = #steps * gap + ({ 0.35, 0.5, 1.1, 1.6 })[order]
+    local count = math.floor(rate * duration)
+    local samples = {}
+    for i = 0, count - 1 do samples[i] = 0 end
+    for _, n in ipairs(notes) do
+        local w = 523.25 * 2 ^ (n.semi / 12) * 2 * math.pi   -- 523 Hz is the note C5
+        for i = math.floor(n.at * rate), count - 1 do
+            local t = i / rate - n.at
+            local env = math.exp(-t * n.ring) * math.min(1, t / 0.003)
+            samples[i] = samples[i] + env * (math.sin(w * t) + 0.35 * math.sin(w * 2 * t) + 0.15 * math.sin(w * 3.01 * t))
+        end
+    end
+    return toSource(samples, count, rate, 0.6)
+end
+
 -- SYNTHESIZED: a monster ROAR. A buzzy low "sawtooth" wave (rich in
 -- harmonics, like a throat) plus rough noise, both run through a
 -- low-pass filter so it rumbles instead of hissing. A fast wobble in
@@ -376,10 +421,14 @@ function assets.jingle(name, volume)
     src:play()
 end
 
+-- Which image a tile number lives in.
+function assets.sheetFor(id) return id >= 200 and assets.townSheet or assets.sheet end
+
 -- Draw a tile. By default its origin is the bottom-center, which is where
 -- a character's feet are. Scaling then squashes "into the floor".
-function assets.draw(id, x, y, r, sx, sy, ox, oy)
-    love.graphics.draw(assets.sheet, assets.quads[id], x, y, r or 0, sx or 1, sy or 1, ox or 8, oy or 16)
+-- `lean` slants the tile sideways (feet stay put): used for wind.
+function assets.draw(id, x, y, r, sx, sy, ox, oy, lean)
+    love.graphics.draw(assets.sheetFor(id), assets.quads[id], x, y, r or 0, sx or 1, sy or 1, ox or 8, oy or 16, lean or 0)
 end
 
 -- Draw a tile with a white flash on top (amount 0..1).

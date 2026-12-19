@@ -19,7 +19,11 @@ Enemy.types = {
 
 local SPAWN_TIME = 0.7
 
-function Enemy.new(kind, x, y)
+-- depth: how far into the run we are. You collect powers the whole way, so
+-- monster health grows slowly at first and faster later on. They also get
+-- 2% faster each forest (40% at most).
+function Enemy.new(kind, x, y, depth)
+    depth = depth or 1
     local def = Enemy.types[kind]
     local self = setmetatable({}, Enemy)
     self.kind, self.def = kind, def
@@ -28,7 +32,8 @@ function Enemy.new(kind, x, y)
     self.vx, self.vy, self.vz = 0, 0, 0
     self.kx, self.ky = 0, 0         -- knockback velocity
     self.hw, self.hh = def.hw, def.hh
-    self.hp = def.hp
+    self.hp = math.floor(def.hp * (1 + 0.15 * (depth - 1)) + 0.02 * depth * depth)
+    self.speedMul = math.min(1.4, 1 + 0.02 * (depth - 1))
     self.flash = 0
     self.squash = util.spring(0, 380, 12)
     self.spawnT = 0                 -- spawn animation timer
@@ -139,7 +144,7 @@ function Enemy:update(dt, game)
     local k = math.exp(-10 * dt)
     self.kx, self.ky = self.kx * k, self.ky * k
 
-    local dx, dy = (self.vx + self.kx) * dt, (self.vy + self.ky) * dt
+    local dx, dy = (self.vx * self.speedMul + self.kx) * dt, (self.vy * self.speedMul + self.ky) * dt
     if self.kind == "ghost" then
         -- ghosts float through props but stay in the room
         self.x = util.clamp(self.x + dx, 20, 18 * 16 - 20)
@@ -159,26 +164,31 @@ function Enemy:update(dt, game)
     end
 end
 
-function Enemy:hurt(damage, dirX, dirY, game)
+-- soft = damage from a power: less push, no screen freeze, no interrupting.
+function Enemy:hurt(damage, dirX, dirY, game, soft)
     self.hp = self.hp - damage
     self.flash = 0.1
-    self.kx, self.ky = dirX * 190, dirY * 190
+    local push = soft and 60 or 190
+    self.kx, self.ky = dirX * push, dirY * push
     self.squash.v = self.squash.v + 10
-    -- spiders/slimes get interrupted by hits
-    if self.kind ~= "bat" and self.kind ~= "ghost" then
-        self.state, self.timer = "idle", 0.5
+    -- spiders/slimes get interrupted by hits. If one is already waiting, a
+    -- hit doesn't restart its timer, or fast swings would freeze it forever.
+    if not soft and self.kind ~= "bat" and self.kind ~= "ghost" then
+        if self.state ~= "idle" then self.state, self.timer = "idle", 0.5 end
         self.vx, self.vy = 0, 0
         if self.kind == "slime" then self.z, self.vz = 0, 0 end
     end
     local cx, cy = self:center()
     fx.burst(cx + dirX * 4, self.y, { z = 6 + self.z, count = 6, speed = 70, up = 50, colors = self.def.colors, stain = true })
-    fx.freeze(0.055)
-    fx.shake(0.18)
-    input.rumble(0.3, 0.08)
-    assets.play("hit", 0.6, 0.15)
+    if not soft then
+        fx.freeze(0.055)
+        fx.shake(0.18)
+        input.rumble(0.3, 0.08)
+    end
+    assets.play("hit", soft and 0.3 or 0.6, 0.15)
     if self.hp <= 0 then
         self.dyingT = 0     -- short white "pop" before vanishing
-        fx.freeze(0.08)
+        if not soft then fx.freeze(0.08) end
         fx.shake(0.25)
     end
 end

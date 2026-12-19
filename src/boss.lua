@@ -23,7 +23,7 @@ local MIN_Y, MAX_Y = 32, 9 * 16
 Boss.types = {
     cyclops = {
         name = "GRUK", title = "THE CYCLOPS", tile = 109,
-        hp = 26, speed = 26,
+        hp = 55, speed = 26,
         attacks = { "charge", "slam" },
         rage = { "charge", "slam", "slam" },
         colors = { { 0.95, 0.7, 0.45 }, { 0.7, 0.45, 0.3 } },
@@ -31,7 +31,7 @@ Boss.types = {
     },
     crab = {
         name = "KRAKKA", title = "THE RED CRAB", tile = 110,
-        hp = 30, speed = 34,
+        hp = 130, speed = 34,
         attacks = { "volley", "charge", "scuttle" },
         rage = { "volley", "charge", "scuttle", "volley" },
         colors = { { 0.95, 0.3, 0.25 }, { 0.6, 0.15, 0.15 } },
@@ -39,7 +39,7 @@ Boss.types = {
     },
     shaman = {
         name = "MORVETH", title = "THE HOLLOW SHAMAN", tile = 111,
-        hp = 24, speed = 22, floats = true,
+        hp = 240, speed = 22, floats = true,
         attacks = { "nova", "summon", "teleport" },
         rage = { "nova", "teleport", "summon", "nova" },
         colors = { { 0.75, 0.6, 1 }, { 0.45, 0.3, 0.7 } },
@@ -66,7 +66,7 @@ function Boss.new(kind, x, y, loop)
     self.vx, self.vy, self.vz = 0, 0, 0
     self.kx, self.ky = 0, 0
     self.hw, self.hh = 9, 4
-    self.maxHp = math.floor(def.hp * (1 + 0.4 * (loop or 0)))
+    self.maxHp = math.floor(def.hp * (1 + 5 * (loop or 0)))
     self.hp = self.maxHp
     self.shownHp = self.hp                 -- the white "damage trail" on the health bar
     self.speedMul = 1 + 0.15 * (loop or 0)
@@ -467,8 +467,11 @@ end
 -- Shockwaves: rings on the floor that grow outward. Dash through them!
 -- The floor is seen at an angle, so rings are squashed ellipses (0.6).
 function Boss:updateHazards(dt, game)
-    for i = #self.hazards, 1, -1 do
-        local h = self.hazards[i]
+    -- keep our own hold on the list: a Thorn Coat can kill the boss in the
+    -- middle of this loop, and dying swaps self.hazards for an empty one
+    local list = self.hazards
+    for i = #list, 1, -1 do
+        local h = list[i]
         h.r = h.r + h.speed * dt
         h.speed = h.speed * math.exp(-0.6 * dt)
         for _, p in ipairs(game.players) do
@@ -484,7 +487,7 @@ function Boss:updateHazards(dt, game)
                 vz = util.rand(20, 50), gravity = 250, life = 0.4, size = 1,
                 color = util.choose({ { 0.75, 0.65, 0.55 }, { 0.5, 0.45, 0.45 } }) })
         end
-        if h.r > h.max then table.remove(self.hazards, i) end
+        if h.r > h.max then table.remove(list, i) end
     end
 end
 
@@ -492,7 +495,7 @@ end
 -- getting hit, getting angry, dying
 ------------------------------------------------------------------------
 
-function Boss:hurt(damage, dirX, dirY, game)
+function Boss:hurt(damage, dirX, dirY, game, soft)
     if not self:canBeHit() then return end
     self.hp = self.hp - damage
     self.flash = 0.08
@@ -500,10 +503,12 @@ function Boss:hurt(damage, dirX, dirY, game)
     self.squash.v = self.squash.v + 5
     local cx, cy = self:center()
     fx.burst(cx + dirX * 6, self.y, { z = 12 + self.z, count = 5, speed = 70, up = 50, colors = self.def.colors, stain = true })
-    fx.freeze(0.035)
-    fx.shake(0.1)
-    input.rumble(0.25, 0.06)
-    assets.play("hit", 0.6, 0.15, 0.85)
+    if not soft then
+        fx.freeze(0.035)
+        fx.shake(0.1)
+        input.rumble(0.25, 0.06)
+    end
+    assets.play("hit", soft and 0.3 or 0.6, 0.15, 0.85)
 
     if self.hp <= 0 then
         self.dyingT = 0

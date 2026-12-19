@@ -14,12 +14,14 @@ local touch = require("src.touch")
 local Boss = require("src.boss")
 local shots = require("src.shots")
 local crt = require("src.crt")
+local powers = require("src.powers")
+local roulette = require("src.roulette")
+local powermenu = require("src.powermenu")
 
 local game = {}
 
 game.W, game.H = 320, 180                  -- virtual resolution
 game.OX, game.OY = 16, 18                  -- where the room is drawn on screen
-local AMBIENT = { 0.42, 0.37, 0.5 }        -- how dark the dungeon is
 local IRIS_TIME = 0.45
 local BOSS_EVERY = 5                       -- a boss guards every 5th floor
 local BANNER_TIME = 2.6
@@ -39,6 +41,9 @@ function game.newRun()
     input.buffer = {}
     game.depth = 1
     game.gold = 0
+    game.powers = powers.new()
+    game.chestCost = 12
+    game.chestQueue, game.roulette = {}, nil
     game.deathPlayed = false
     game.hud = Hud.new()
     local net = require("src.net")
@@ -53,11 +58,13 @@ end
 ------------------------------------------------------------------------
 -- TWO PLAYERS: player 2 joins by pressing START on a second gamepad
 -- (any gamepad, if player 1 is on keyboard/mouse). Same screen, shared
--- gold; each has their own hearts, weapon and arrows.
+-- gold; each has their own health, weapon and arrows.
 ------------------------------------------------------------------------
 function game.addPlayer2(ctl)
     local p1 = game.player
     local p2 = Player.new(p1.x + 12, p1.y, assets.T.hero2, ctl or input.p2, Hud.new())
+    p2.maxHp = p2.maxHp + game.has("heart")
+    p2.hp = p2.maxHp
     game.players[2] = p2
     return p2
 end
@@ -77,6 +84,25 @@ function game.removePlayer2()
     input.p2, input.p2pad = nil, nil
     game.players[2] = nil
 end
+
+------------------------------------------------------------------------
+-- POWERS and CHESTS (the powers themselves are in powers.lua)
+------------------------------------------------------------------------
+function game.has(id) return game.powers.n[id] or 0 end
+function game.power(hook, ...) powers.call(game, hook, ...) end
+function game.dropCoin(x, y) table.insert(game.pickups, items.pickup("coin", x, y)) end
+
+-- Each chest you buy makes the next one cost half as much again.
+function game.payChest(chest)
+    game.gold = game.gold - chest.cost
+    chest.cost, chest.paid = nil, true
+    game.chestCost = math.floor(game.chestCost * 1.5)
+    game.hud:onGold()
+    assets.play("coins", 0.6)
+end
+
+-- Chests wait in line, so two opening at once can't lose a prize.
+function game.openChest(chest) table.insert(game.chestQueue, { min = chest.min }) end
 
 -- The living player closest to (x, y); monsters chase this one.
 -- Falls back to player 1 so callers always get someone.
@@ -121,6 +147,12 @@ function game.enterRoom()
     game.clearTimer = 0
     game.spawnTimer = 0.5        -- short calm before monsters appear
     game.spawned = false
+    powers.enterRoom(game)
+    if game.depth >= 2 and not game.room.boss and love.math.random() < 0.7 then
+        game.room:scatter(1, function(cx, cy)
+            table.insert(game.chests, items.chest(cx * 16 + 8, cy * 16 + 13, { cost = game.chestCost }))
+        end)
+    end
     for i, p in ipairs(game.players) do
         p.x, p.y = Room.DOOR_X * 16 + 8 + (#game.players > 1 and (i * 2 - 3) * 10 or 0), (Room.H - 2) * 16 + 10
         p.vx, p.vy = 0, -40
@@ -135,10 +167,10 @@ end
 function game.spawnEnemies()
     game.spawned = true
     if game.room.boss then return game.spawnBoss() end
-    local count = math.min(2 + game.depth, 10)
+    local count = math.min(2 + game.depth, 14)
     for i = 1, count do
         local x, y = game.room:randomFloor(game.player.x, game.player.y, 70)
-        local e = Enemy.new(pickEnemy(game.depth), x, y)
+        local e = Enemy.new(pickEnemy(game.depth), x, y, game.depth)
         e.spawnT = -i * 0.08     -- stagger them so they pop in one by one
         table.insert(game.enemies, e)
     end
@@ -203,6 +235,7 @@ end
 
 -- Called by enemies/props so drops happen in one place.
 function game:onEnemyKilled(e, x, y)
+    game.power("onKill", e)
     for _ = 1, e.def.gold + love.math.random(0, 1) do
         table.insert(game.pickups, items.pickup("coin", e.x, e.y - 2))
     end
@@ -228,6 +261,34 @@ function game:onPropBroken(p)
     end
 end
 
+-- Is the fight already won? Enemies playing their death animation count as
+-- beaten, and a boss takes its minions with it.
+function game.fightWon()
+    if not game.spawned then return false end
+    if game.boss then return game.boss.dead or game.boss.dyingT ~= nil end
+    for _, e in ipairs(game.enemies) do
+        if not e.dead and not e.dyingT then return false end
+    end
+    return true
+end
+
+-- CLOSE CALL: you and the last enemy went down together (a Thorn Coat or
+-- your bees can do that). You won the fight, so you get back up, barely.
+function game.closeCall()
+    for _, p in ipairs(game.players) do
+        p.dead, p.deathT, p.hp, p.invuln = false, 0, 1, 1.5
+        p.hud:onHeal()
+        p.squash.v = p.squash.v - 14
+        fx.text(p.x, p.y - 24, "CLOSE CALL!", { 1, 0.9, 0.4 })
+        fx.ring(p.x, p.y, 40, 0.6, { 1, 0.9, 0.4 })
+        fx.burst(p.x, p.y, { count = 24, speed = 70, up = 100, colors = { { 1, 0.9, 0.4 }, { 1, 1, 1 } } })
+    end
+    fx.shake(0.4)
+    assets.music.death:stop()
+    game.deathPlayed = false
+    assets.play("win2", 0.5, 0)
+end
+
 local function removeDead(list)
     for i = #list, 1, -1 do
         if list[i].dead then table.remove(list, i) end
@@ -244,6 +305,7 @@ end
 
 local MENU = {
     { label = function() return "RESUME" end, run = function() setPaused(false) end },
+    { label = function() return "POWERS" end, run = function() powermenu.open(game) end },
     { label = function() return "TV EFFECT: " .. (crt.enabled and "ON" or "OFF") end, run = crt.toggle },
     { label = function() return "RESTART RUN" end, run = function()
         game.newRun()
@@ -331,6 +393,15 @@ function game.update(dt)
         return
     end
 
+    if game.state == "powers" then
+        powermenu.update(game)
+        return
+    end
+    if game.state == "play" and not require("src.net").active and input.consume("powers") then
+        powermenu.open(game)
+        return
+    end
+
     -- pause / unpause (Esc, P, or START on a controller)
     local net = require("src.net")   -- no pausing a LAN game: the other side keeps going
     if not net.active and (input.consume("pause") or (input.p2 and input.p2.consume("pause"))) then
@@ -365,6 +436,22 @@ function game.update(dt)
         return
     end
 
+    -- opening a chest pauses everything else
+    if game.state == "play" and #game.chestQueue > 0 then
+        for _, p in ipairs(game.players) do p:cancelDraw() end
+        game.roulette = roulette.start(game, table.remove(game.chestQueue, 1).min)
+        game.state = "chest"
+    end
+    if game.state == "chest" then
+        if roulette.update(game.roulette, dt, game) then
+            game.roulette = nil
+            game.state = "play"
+            -- a moment of safety, since you may have opened it mid-fight
+            for _, p in ipairs(game.players) do p.invuln = math.max(p.invuln, 0.6) end
+        end
+        return
+    end
+
     -- HIT-STOP: freeze gameplay for a few frames after big hits
     if fx.hitstop > 0 then
         fx.hitstop = fx.hitstop - dt
@@ -390,8 +477,9 @@ function game.update(dt)
     end
 
     for _, p in ipairs(game.players) do p:update(dt, game) end
-    game.room:update(dt)
+    game.room:update(dt, game.players)
     for _, e in ipairs(game.enemies) do e:update(dt, game) end
+    powers.update(dt, game)
     game.separateEnemies(dt)
     for _, it in ipairs(game.pickups) do it:update(dt, game) end
     for _, c in ipairs(game.chests) do c:update(dt, game) end
@@ -425,7 +513,8 @@ function game.update(dt)
         game.clearTimer = game.clearTimer + dt
         if game.clearTimer > 0.6 and not game.room.doorOpen then
             game.room:openDoor()
-            table.insert(game.chests, items.chest(Room.W * 8, Room.H * 8 + 4))
+            table.insert(game.chests, items.chest(Room.W * 8, Room.H * 8 + 4,
+                { min = game.room.boss and 2 or nil }))
         end
         -- walk through the open door to go deeper (either player can)
         local p
@@ -446,6 +535,10 @@ function game.update(dt)
             end
         end
     end
+
+    -- only while you're still falling (about a second). Once YOU FELL is on
+    -- screen the run is over, or your bees would win every boss fight for you
+    if game.state == "play" and game.allDead() and game.fightWon() then game.closeCall() end
 
     -- game over only when everyone is down
     if game.allDead() and game.state == "play" then
@@ -474,7 +567,8 @@ end
 local function drawLighting(lights)
     love.graphics.push("all")
     love.graphics.setCanvas(game.lightCanvas)
-    love.graphics.clear(AMBIENT[1], AMBIENT[2], AMBIENT[3], 1)
+    local ambient = game.room.ambient
+    love.graphics.clear(ambient[1], ambient[2], ambient[3], 1)
     love.graphics.setBlendMode("add")
     local gw = assets.glow:getWidth()
     for _, l in ipairs(lights) do
@@ -499,6 +593,7 @@ local function drawWorld()
 
     room:drawTiles()
     fx.drawFloor()
+    powers.drawFloor(game.powers)
     if game.boss and not game.boss.dead then game.boss:drawFloor() end
 
     -- Y-SORT: things lower on screen are drawn later (in front).
@@ -515,6 +610,8 @@ local function drawWorld()
     table.sort(list, function(a, b) return a.y < b.y end)
     for _, d in ipairs(list) do d.draw() end
 
+    room:drawFireflies()
+    powers.drawTop(game.powers)
     fx.drawTop()
     love.graphics.pop()
 
@@ -537,8 +634,20 @@ local function drawWorld()
     end
     arrows.lights(game.arrows, lights)
     shots.lights(game.shots, lights)
+    powers.lights(game.powers, lights)
+    for _, c in ipairs(game.chests) do
+        if c.cost then table.insert(lights, { x = c.x, y = c.y - 6, r = 30, color = { 1, 0.8, 0.3 }, power = 0.5 }) end
+    end
     if game.boss and not game.boss.dead then game.boss:lights(lights) end
     drawLighting(lights)
+
+    -- health bars go on after the lighting, so they stay bright in the dark
+    if game.state ~= "title" then
+        love.graphics.push()
+        love.graphics.translate(game.OX + math.floor(fx.shakeX + 0.5), game.OY + math.floor(fx.shakeY + 0.5))
+        for _, p in ipairs(game.players) do p.hud:drawHealth(p) end
+        love.graphics.pop()
+    end
 end
 
 -- Text with a 1px dark drop shadow.
@@ -689,9 +798,16 @@ function game.draw()
     end
 
     drawIris()
+    -- fade the treetops behind the weapons and gold so they're easy to read
+    for y = 0, 17 do
+        love.graphics.setColor(0.04, 0.07, 0.06, 0.75 * (1 - y / 18))
+        love.graphics.rectangle("fill", 0, y, game.W, 1)
+    end
+    love.graphics.setColor(1, 1, 1)
     game.hud:draw(game, game.W, game.H)
     local p2 = game.players[2]
     if p2 then p2.hud:draw(game, game.W, game.H, p2, 15) end
+    powers.drawHud(game.powers, p2 and 33 or 19)
     drawBanner()
 
     if game.cleared and game.room.doorAnim >= 1 and not game.iris then
@@ -709,20 +825,23 @@ function game.draw()
     if game.state == "paused" then
         love.graphics.setColor(0, 0, 0, 0.6)
         love.graphics.rectangle("fill", 0, 0, game.W, game.H)
-        centerText("PAUSED", 40, assets.bigFont)
-        drawMenu(MENU, 76, 110, 20)
+        centerText("PAUSED", 36, assets.bigFont)
+        drawMenu(MENU, 62, 110, 19)
         if input.device ~= "touch" then
             centerText("F11  fullscreen", 164, assets.font, { 0.55, 0.5, 0.65 })
         end
+    elseif game.state == "powers" then
+        powermenu.draw(game)
     elseif game.state == "dead" then
         love.graphics.setColor(0.05, 0, 0.03, 0.7)
         love.graphics.rectangle("fill", 0, 0, game.W, game.H)
         centerText("YOU FELL", 60, assets.bigFont, { 1, 0.4, 0.4 })
-        centerText("floor " .. game.depth .. "   gold " .. game.gold, 88, assets.font, { 0.9, 0.85, 0.7 })
+        centerText("forest " .. game.depth .. "   gold " .. game.gold, 88, assets.font, { 0.9, 0.85, 0.7 })
         if math.floor(game.time * 2) % 2 == 0 then
             centerText("press " .. input.label("start") .. " to try again", 120, assets.font)
         end
     end
+    if game.roulette then roulette.draw(game.roulette, input.label("start") .. " to continue") end
     touch.draw(game)
     drawCursor()
 end

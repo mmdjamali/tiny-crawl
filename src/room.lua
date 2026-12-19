@@ -1,4 +1,4 @@
--- room.lua: builds one dungeon room, draws it, and answers
+-- room.lua: builds one forest clearing, draws it, and answers
 -- "is this spot solid?" for collision.
 local assets = require("src.assets")
 local util = require("src.util")
@@ -9,96 +9,145 @@ local Room = {}
 Room.__index = Room   -- lets room:method() calls find functions in Room
 
 Room.W, Room.H = 18, 10          -- size in tiles
-Room.DOOR_X = 9                  -- door column in the top wall
+Room.DOOR_X = 9                  -- column of the way out, at the top
 
--- opts.boss = true builds a boss arena: an open floor with four
--- tombstones to hide behind, and red torches.
+-- How much light there is before any lamps (red, green, blue).
+local DAYLIGHT = { 0.74, 0.72, 0.78 }
+local DUSK = { 0.56, 0.44, 0.56 }   -- boss clearings are darker
+
+local function newProp(kind, cx, cy)
+    return {
+        kind = kind, tile = T[kind], cx = cx, cy = cy,
+        x = cx * 16 + 8, y = cy * 16 + 15,
+        hp = kind == "tree" and math.huge or 2,   -- trees can't be broken
+        flash = 0, squash = util.spring(0, 500, 14), shake = 0,
+    }
+end
+
+-- opts.boss = true builds a boss arena: a big dirt circle at dusk with
+-- four trees to hide behind.
 function Room.new(depth, opts)
     opts = opts or {}
     local self = setmetatable({}, Room)
     self.depth = depth
     self.boss = opts.boss
-    self.tiles = {}
+    self.ambient = self.boss and DUSK or DAYLIGHT
+    self.tiles = {}              -- ground picture per tile
     self.solid = {}
-    self.props = {}
+    self.props = {}              -- solid things standing in the clearing
+    self.decor = {}              -- ferns and mushrooms: you walk through them
+    self.trees = {}              -- the forest wall around the clearing
     self.torches = {}
+    self.fireflies = {}
     self.doorOpen = false
     self.doorAnim = 0            -- 0 = closed, 1 = fully open
     self.time = 0
 
-    local W, H = Room.W, Room.H
-    for y = 0, H - 1 do
-        self.tiles[y], self.solid[y] = {}, {}
-        for x = 0, W - 1 do
-            local t, solid = T.floor, false
-            if y == 0 then
-                t = (x == 0 and T.wallTL) or (x == W - 1 and T.wallTR) or T.wallT
-                solid = true
-            elseif y == H - 1 then
-                t = (x == 0 and T.wallBL) or (x == W - 1 and T.wallBR) or T.wallB
-                solid = true
-            elseif x == 0 then
-                t, solid = T.wallL, true
-            elseif x == W - 1 then
-                t, solid = T.wallR, true
-            elseif y == 1 then
-                -- the brick "face" of the top wall
-                t, solid = T.brick, true
-                if love.math.random() < 0.12 then t = T.brickGrate end
-            elseif y == 2 then
-                -- floor right under the wall is darker (shadow)
-                t = love.math.random() < 0.5 and T.floorShadow or T.floorShadow2
-            else
-                local r = love.math.random()
-                t = (r < 0.08 and T.floorRubble) or (r < 0.3 and T.floorDots) or T.floor
-            end
-            self.tiles[y][x] = t
-            self.solid[y][x] = solid
-        end
+    self:buildGround()
+    self:buildForest()
+    for _, x in ipairs({ Room.DOOR_X - 2, Room.DOOR_X + 2 }) do
+        table.insert(self.torches, { x = x * 16 + 8, y = 2 * 16 + 1, seed = love.math.random() * 10 })
     end
-
-    -- door
-    self.tiles[1][Room.DOOR_X] = T.doorOpen   -- drawn under the sliding door
-
-    -- banners and torches on the wall, either side of the door
-    for _, x in ipairs({ 4, W - 5 }) do
-        self.tiles[1][x] = T.banner
-    end
-    for _, x in ipairs({ 2, 7, W - 8, W - 3 }) do
-        table.insert(self.torches, { x = x * 16 + 8, y = 1 * 16 + 9, seed = love.math.random() * 10 })
+    for _ = 1, 9 do
+        table.insert(self.fireflies, { x = util.rand(24, Room.W * 16 - 24), y = util.rand(44, Room.H * 16 - 24),
+            seed = love.math.random() * 100 })
     end
 
     if self.boss then
-        for _, c in ipairs({ { 4, 4 }, { W - 5, 4 }, { 4, 7 }, { W - 5, 7 } }) do
-            table.insert(self.props, {
-                kind = "tomb", tile = T.tomb, cx = c[1], cy = c[2],
-                x = c[1] * 16 + 8, y = c[2] * 16 + 15, hp = math.huge,
-                flash = 0, squash = util.spring(0, 500, 14), shake = 0,
-            })
+        for _, c in ipairs({ { 4, 4 }, { Room.W - 5, 4 }, { 4, 7 }, { Room.W - 5, 7 } }) do
+            table.insert(self.props, newProp("tree", c[1], c[2]))
         end
-        return self
+    else
+        -- obstacles: logs, barrels and beehives break, trees don't
+        self:scatter(love.math.random(3, 6), function(cx, cy)
+            local kind = util.choose({ "log", "log", "barrel", "hive", "tree", "tree" })
+            table.insert(self.props, newProp(kind, cx, cy))
+        end)
     end
+    self:scatter(love.math.random(6, 10), function(cx, cy)
+        if self.tiles[cy][cx] >= T.dirt and self.tiles[cy][cx] <= T.dirt + 26 then return end   -- no plants on dirt
+        table.insert(self.decor, {
+            tile = util.choose({ T.fern, T.fern, T.mushroom }), cx = cx, cy = cy,
+            x = cx * 16 + 8 + love.math.random(-3, 3), y = cy * 16 + 13,
+            squash = util.spring(0, 260, 7), touched = false,
+        })
+    end)
+    return self
+end
 
-    -- obstacles: barrels and crates break, tombstones don't
-    local count = love.math.random(2, 5)
-    local tries = 0
-    while count > 0 and tries < 100 do
-        tries = tries + 1
-        local cx, cy = love.math.random(2, W - 3), love.math.random(3, H - 3)
+-- Grass, a dirt patch, and a stone path leading to the way out.
+-- The ground goes past the clearing so the forest fills the screen.
+function Room:buildGround()
+    local W, H = Room.W, Room.H
+    for y = -2, H do
+        self.tiles[y], self.solid[y] = {}, {}
+        for x = -2, W + 1 do
+            local r = love.math.random()
+            self.tiles[y][x] = (r < 0.05 and T.grassFlowers) or (r < 0.35 and T.grassTufts) or T.grass
+            -- edges are solid: that's where the trees stand
+            self.solid[y][x] = y <= 1 or y >= H - 1 or x <= 0 or x >= W - 1
+        end
+    end
+    for y = -2, H - 2 do
+        if love.math.random() < 0.85 then self.tiles[y][Room.DOOR_X] = T.stones end
+    end
+    -- the dirt patch uses 9 tiles: 4 corners, 4 edges and a middle
+    local w, h = love.math.random(4, 7), love.math.random(3, 4)
+    local x0, y0 = love.math.random(2, W - 2 - w), love.math.random(3, H - 1 - h)
+    if self.boss then w, h, x0, y0 = 12, 5, 3, 3 end
+    for y = 0, h - 1 do
+        for x = 0, w - 1 do
+            local col = (x == 0 and 0) or (x == w - 1 and 2) or 1
+            local row = (y == 0 and 0) or (y == h - 1 and 2) or 1
+            self.tiles[y0 + y][x0 + x] = T.dirt + col + row * 12
+        end
+    end
+end
+
+-- Trees on every edge tile, nudged a little so they don't look like a grid.
+function Room:buildForest()
+    local W, H = Room.W, Room.H
+    for y = -1, H do
+        for x = -2, W + 1 do
+            local path = x == Room.DOOR_X and y <= 1
+            if self.solid[y][x] and not path then
+                local r = love.math.random()
+                local kind = (r < 0.35 and "tall") or (r < 0.85 and "tree") or "bush"
+                -- tall trees at the bottom would hide the hero
+                if y >= H - 1 and kind == "tall" then kind = "tree" end
+                -- trees further back are darker, which makes the forest look deep
+                local back = math.max(1 - y, -x, x - (W - 1), y - (H - 1), 0)
+                local tree = {
+                    kind = kind, gold = love.math.random() < 0.08,
+                    x = x * 16 + 8 + love.math.random(-2, 2), y = y * 16 + 15 - love.math.random(0, 2),
+                    shade = math.max(0.45, 1 - back * 0.2),
+                }
+                tree.entry = { y = tree.y, draw = function() self:drawTree(tree) end }
+                table.insert(self.trees, tree)
+            end
+        end
+    end
+end
+
+-- Call place(cx, cy) on `count` random free tiles, away from the way in and out.
+function Room:scatter(count, place)
+    for _ = 1, 100 do
+        if count <= 0 then return end
+        local cx, cy = love.math.random(2, Room.W - 3), love.math.random(3, Room.H - 3)
         local nearDoor = math.abs(cx - Room.DOOR_X) <= 1 and cy <= 4
-        local nearSpawn = math.abs(cx - Room.DOOR_X) <= 2 and cy >= H - 3
-        if not nearDoor and not nearSpawn and not self:propAt(cx, cy) then
-            local kind = util.choose({ "barrel", "barrel", "crate", "tomb" })
-            table.insert(self.props, {
-                kind = kind, tile = T[kind], cx = cx, cy = cy,
-                x = cx * 16 + 8, y = cy * 16 + 15,
-                hp = kind == "tomb" and math.huge or 2,
-                flash = 0, squash = util.spring(0, 500, 14), shake = 0,
-            })
+        local nearSpawn = math.abs(cx - Room.DOOR_X) <= 2 and cy >= Room.H - 3
+        local taken = self:propAt(cx, cy)
+        for _, d in ipairs(self.decor) do taken = taken or (d.cx == cx and d.cy == cy) end
+        if not nearDoor and not nearSpawn and not taken then
+            place(cx, cy)
             count = count - 1
         end
     end
-    return self
+end
+
+-- Wind: a slow wave that rolls across the clearing from left to right.
+function Room:wind(x, y)
+    return math.sin(self.time * 1.6 - x * 0.03 + y * 0.01) * 0.06
 end
 
 function Room:propAt(cx, cy)
@@ -199,13 +248,15 @@ function Room:hitProp(p, dirX, dirY)
     return false
 end
 
-function Room:update(dt)
+-- `players` is used so plants rustle when someone walks through them.
+function Room:update(dt, players)
     self.time = self.time + dt
     if self.doorOpening then
         self.doorAnim = math.min(1, self.doorAnim + dt * 2.2)
-        -- dust falls while the door grinds up into the ceiling
-        if love.math.random() < 0.5 then
-            fx.dust(Room.DOOR_X * 16 + util.rand(2, 14), 2 * 16 + 1, 1, 10)
+        -- leaves fly off while the bushes pull apart
+        if love.math.random() < 0.6 then
+            fx.burst(Room.DOOR_X * 16 + util.rand(2, 14), 2 * 16, { count = 1, speed = 40, up = 60,
+                gravity = 160, life = 0.9, colors = { { 0.5, 0.8, 0.4 }, { 0.28, 0.62, 0.32 } } })
         end
         if self.doorAnim >= 1 then self.doorOpening = false end
     end
@@ -214,43 +265,97 @@ function Room:update(dt)
         p.flash = math.max(0, p.flash - dt)
         p.shake = math.max(0, p.shake - dt)
     end
+    for _, d in ipairs(self.decor) do
+        util.updateSpring(d.squash, dt)
+        local near = false
+        for _, p in ipairs(players or {}) do
+            near = near or (not p.dead and math.abs(p.x - d.x) < 8 and math.abs(p.y - d.y) < 6)
+        end
+        if near and not d.touched then d.squash.v = d.squash.v + 9 end
+        d.touched = near
+    end
+    -- a leaf drifts down now and then
+    if love.math.random() < dt * 1.5 then
+        fx.particle({ x = util.rand(0, Room.W * 16), y = util.rand(40, Room.H * 16), z = 50,
+            vx = util.rand(8, 18), vz = util.rand(-16, -11), drag = 0.1, life = 4.5, size = 2,
+            color = util.choose({ { 0.5, 0.8, 0.4 }, { 0.95, 0.65, 0.25 } }) })
+    end
     -- torch embers
     for _, t in ipairs(self.torches) do
         if love.math.random() < dt * 6 then
-            fx.particle({ x = t.x + util.rand(-1, 1), y = t.y - 3, z = 0,
+            fx.particle({ x = t.x + util.rand(-1, 1), y = t.y, z = 16,
                 vx = util.rand(-4, 4), vz = util.rand(10, 20), life = util.rand(0.3, 0.7),
                 size = 1, color = util.choose({ { 1, 0.8, 0.3 }, { 1, 0.5, 0.2 } }), drag = 1 })
         end
     end
 end
 
--- Floor and walls. Drawn first.
+-- The ground. Drawn first, under everything.
 function Room:drawTiles()
-    for y = 0, Room.H - 1 do
-        for x = 0, Room.W - 1 do
-            love.graphics.draw(assets.sheet, assets.quads[self.tiles[y][x]], x * 16, y * 16)
+    for y = -2, Room.H do
+        for x = -2, Room.W + 1 do
+            local id = self.tiles[y][x]
+            love.graphics.draw(assets.sheetFor(id), assets.quads[id], x * 16, y * 16)
         end
     end
-    -- the door slides up: we draw only the lower part of the door, shrinking
-    if self.doorAnim < 1 then
-        local h = math.floor(16 * (1 - util.ease.inQuad(self.doorAnim)) + 0.5)
-        local q = assets.quads[T.doorClosed]
-        local qx, qy = q:getViewport()
-        self.doorQuad = self.doorQuad or love.graphics.newQuad(0, 0, 16, 16, assets.sheet:getDimensions())
-        self.doorQuad:setViewport(qx, qy + 16 - h, 16, h)
-        if h > 0 then love.graphics.draw(assets.sheet, self.doorQuad, Room.DOOR_X * 16, 16 + 16 - h) end
+end
+
+function Room:drawTree(t)
+    local lean = self:wind(t.x, t.y)
+    assets.shadow(t.x, t.y, 7)
+    love.graphics.setColor(t.shade, t.shade, t.shade)
+    if t.kind == "tall" then
+        -- both halves share the same feet, so they lean as one tree
+        assets.draw(t.gold and T.tallTopGold or T.tallTop, t.x, t.y, 0, 1, 1, 8, 32, lean)
+        assets.draw(t.gold and T.tallBottomGold or T.tallBottom, t.x, t.y, 0, 1, 1, 8, 16, lean)
+    elseif t.kind == "bush" then
+        assets.draw(T.bush, t.x, t.y, 0, 1, 1, 8, 16, lean)
+    else
+        assets.draw(t.gold and T.treeGold or T.tree, t.x, t.y, 0, 1, 1, 8, 16, lean)
     end
-    -- torches: a tiny bracket and a flickering 3-color flame
-    for _, t in ipairs(self.torches) do
-        local f = love.math.noise(self.time * 8, t.seed)
-        love.graphics.setColor(0.25, 0.2, 0.2)
-        love.graphics.rectangle("fill", t.x - 1, t.y, 3, 4)
-        love.graphics.setColor(1, 0.45, 0.15)
-        love.graphics.rectangle("fill", t.x - 2, t.y - 3 - math.floor(f * 2), 5, 4 + math.floor(f * 2))
-        love.graphics.setColor(1, 0.8, 0.3)
-        love.graphics.rectangle("fill", t.x - 1, t.y - 2 - math.floor(f * 2), 3, 3)
-        love.graphics.setColor(1, 1, 0.85)
-        love.graphics.rectangle("fill", t.x, t.y - 1, 1, 1)
+    love.graphics.setColor(1, 1, 1)
+end
+
+-- Two bushes block the way out. When the clearing is safe they pull apart.
+function Room:drawGate()
+    local x, y = Room.DOOR_X * 16 + 8, 2 * 16
+    local open = util.ease.outBack(self.doorAnim)
+    local shake = self.doorOpening and math.sin(self.time * 60) * 0.08 or 0
+    for side = -1, 1, 2 do
+        assets.draw(T.bush, math.floor(x + side * (4 + open * 9) + 0.5), y, shake, 1 - open * 0.25, 1 - open * 0.25,
+            8, 16, self:wind(x, y))
+    end
+end
+
+-- A torch on a wooden post, with a flickering 3-color flame.
+function Room:drawTorch(t)
+    local f = love.math.noise(self.time * 8, t.seed)
+    local x, y = t.x, t.y - 13
+    assets.shadow(t.x, t.y, 3)
+    assets.draw(T.post, x, t.y + 2)
+    love.graphics.setColor(1, 0.45, 0.15)
+    love.graphics.rectangle("fill", x - 2, y - 3 - math.floor(f * 2), 5, 4 + math.floor(f * 2))
+    love.graphics.setColor(1, 0.8, 0.3)
+    love.graphics.rectangle("fill", x - 1, y - 2 - math.floor(f * 2), 3, 3)
+    love.graphics.setColor(1, 1, 0.85)
+    love.graphics.rectangle("fill", x, y - 1, 1, 1)
+    love.graphics.setColor(1, 1, 1)
+end
+
+-- Where a firefly is now, and how bright (0..1). Smooth noise makes it
+-- wander instead of jittering.
+function Room:firefly(f)
+    local t = self.time * 0.25
+    local x = f.x + (love.math.noise(t, f.seed) - 0.5) * 60
+    local y = f.y + (love.math.noise(f.seed, t) - 0.5) * 40
+    return math.floor(x), math.floor(y), math.max(0, math.sin(self.time * 1.7 + f.seed))
+end
+
+function Room:drawFireflies()
+    for _, f in ipairs(self.fireflies) do
+        local x, y, glow = self:firefly(f)
+        love.graphics.setColor(1, 1, 0.55, glow)
+        love.graphics.rectangle("fill", x, y, 1, 1)
     end
     love.graphics.setColor(1, 1, 1)
 end
@@ -258,6 +363,17 @@ end
 -- Props get sorted in with characters by their y, so the hero can walk
 -- behind a barrel. Each returns a {y, draw} entry.
 function Room:collectDrawables(list)
+    for _, t in ipairs(self.trees) do table.insert(list, t.entry) end
+    table.insert(list, { y = 2 * 16, draw = function() self:drawGate() end })
+    for _, t in ipairs(self.torches) do
+        table.insert(list, { y = t.y, draw = function() self:drawTorch(t) end })
+    end
+    for _, d in ipairs(self.decor) do
+        table.insert(list, { y = d.y, draw = function()
+            local s = d.squash.x * 0.5
+            assets.draw(d.tile, d.x, d.y + 1, 0, 1 + s, 1 - s, 8, 16, self:wind(d.x, d.y) * 2)
+        end })
+    end
     for _, p in ipairs(self.props) do
         table.insert(list, { y = p.y, draw = function()
             assets.shadow(p.x, p.y, 6)
@@ -274,10 +390,14 @@ function Room:lights()
     for _, t in ipairs(self.torches) do
         local f = love.math.noise(self.time * 4, t.seed)
         local color = self.boss and { 1, 0.5, 0.35 } or { 1, 0.7, 0.4 }
-        table.insert(list, { x = t.x, y = t.y, r = 52 + f * 8, color = color, power = 0.9 })
+        table.insert(list, { x = t.x, y = t.y - 14, r = 44 + f * 6, color = color, power = 0.6 })
+    end
+    for _, f in ipairs(self.fireflies) do
+        local x, y, glow = self:firefly(f)
+        table.insert(list, { x = x, y = y, r = 12, color = { 0.9, 1, 0.4 }, power = 0.5 * glow })
     end
     if self.doorAnim > 0 then
-        -- a red glow warns you that a boss waits behind this door
+        -- a red glow warns you that a boss waits in the next clearing
         local color = self.nextIsBoss and { 1, 0.25, 0.2 } or { 0.6, 0.7, 1 }
         table.insert(list, { x = Room.DOOR_X * 16 + 8, y = 24, r = 40 * self.doorAnim, color = color, power = 0.8 })
     end

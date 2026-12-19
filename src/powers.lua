@@ -1,0 +1,483 @@
+-- powers.lua: everything you can win from a chest.
+--
+-- HOW TO ADD YOUR OWN POWER: copy one of the blocks below and change it.
+--   id      short unique name
+--   rarity  "common", "rare", "epic" or "legendary"
+--   max     optional: how many you can stack. Ours have no limit
+--   now     text for the POWERS screen: what n of them give you
+--   icon    9x9 pixel art, one letter per pixel (see COLORS)
+-- Then add one or more "hooks": functions the game calls when something
+-- happens. `n` is how many of this power you own, so use it to make
+-- stacking stronger!
+--   onGain(game, n)              you just won it
+--   onSwing(game, n, p)          player p swung the sword
+--   onShoot(game, n, p, power)   player p shot an arrow (power 0..1)
+--   onDash(game, n, p)           player p started a dash
+--   onHit(game, n, e)            your sword or arrow hit enemy e
+--   onKill(game, n, e)           enemy e died
+--   onHurt(game, n, p)           player p got hurt
+--   update(game, n, dt)          every frame
+-- Handy helpers: powers.damage(e, amount, fromX, fromY, game)
+--                powers.nearby(game, x, y, radius)  -> enemies, closest first
+local assets = require("src.assets")
+local util = require("src.util")
+local fx = require("src.fx")
+local arrows = require("src.arrows")
+
+local powers = {}
+
+-- weight: how often it shows up. Bigger = more common.
+powers.rarities = {
+    common    = { order = 1, weight = 60, luck = 0,    color = { 0.8, 0.85, 0.9 } },
+    rare      = { order = 2, weight = 28, luck = 0.25, color = { 0.4, 0.7, 1 } },
+    epic      = { order = 3, weight = 10, luck = 0.4,  color = { 0.8, 0.45, 1 } },
+    legendary = { order = 4, weight = 3,  luck = 0.5,  color = { 1, 0.75, 0.2 } },
+}
+
+local COLORS = {
+    W = { 1, 1, 1 },        S = { 0.72, 0.78, 0.88 }, D = { 0.4, 0.45, 0.58 },
+    R = { 0.9, 0.2, 0.3 },  P = { 1, 0.7, 0.75 },     O = { 1, 0.55, 0.2 },
+    Y = { 1, 0.88, 0.35 },  B = { 0.6, 0.38, 0.22 },  N = { 0.36, 0.22, 0.16 },
+    G = { 0.45, 0.8, 0.4 }, F = { 0.22, 0.5, 0.3 },   C = { 0.5, 0.85, 1 },
+    K = { 0.12, 0.08, 0.12 }, V = { 0.75, 0.5, 1 },
+}
+
+------------------------------------------------------------------------
+-- helpers
+------------------------------------------------------------------------
+
+-- Hurt an enemy with a power. These hits are "soft": they don't freeze the
+-- screen or stop the enemy, or a swarm of bees would lock the whole game up.
+function powers.damage(e, amount, fromX, fromY, game)
+    if game.state == "dead" then return end   -- the run is over: powers stop working
+    if e.dead or not e:canBeHit() then return end
+    local dx, dy = util.norm(e.x - fromX, e.y - fromY)
+    e:hurt(amount, dx, dy, game, true)
+end
+
+-- Enemies that can be hit within `radius` of (x, y), closest first.
+function powers.nearby(game, x, y, radius)
+    local list = {}
+    for i, e in ipairs(game.enemies) do
+        if not e.dead and e:canBeHit() then
+            local d = util.dist(x, y, e.x, e.y) - e.hw
+            if d < radius then table.insert(list, { e = e, d = d, i = i }) end
+        end
+    end
+    table.sort(list, function(a, b) if a.d == b.d then return a.i < b.i end return a.d < b.d end)
+    for i, item in ipairs(list) do list[i] = item.e end
+    return list
+end
+
+local function explode(game, x, y, radius, damage)
+    fx.ring(x, y, radius, 0.35, { 1, 0.5, 0.4 })
+    fx.burst(x, y, { count = 24, speed = 110, up = 70, life = 0.6, colors = { COLORS.R, COLORS.O, COLORS.W } })
+    fx.shake(0.3)
+    assets.play("thud", 0.6, 0.15, 0.8)
+    for _, e in ipairs(powers.nearby(game, x, y, radius)) do powers.damage(e, damage, x, y, game) end
+end
+
+-- NO LIMITS: every power can be found again and again, so each one needs a
+-- formula that still works at level 50. Two tricks used below:
+--   * things that would break the game (running speed) grow less each time
+--   * things there can't be endless copies of (bees) get stronger instead
+local WAVE_SPEED = 190
+local function moon(n)
+    return {
+        damage = 0.5 * n,
+        reach = 30 + 20 * (n - 1),                 -- pixels it flies (a tile is 16)
+        size = math.min(40, 7 + n),
+        waves = 1 + 2 * math.min(8, math.floor(n / 5)),   -- 2 more waves every 5 levels
+    }
+end
+
+-- 1.1x speed with one pair of boots, closing in on 2.5x but never reaching it.
+function powers.speed(n) return 1 + 1.5 * n / (n + 14) end
+
+local MAX_BEES = 30
+local function beeCount(n) return math.min(n, MAX_BEES) end
+local function beeDamage(n) return 0.5 * n / beeCount(n) end
+
+local function boom(n)
+    return { chance = math.min(1, 0.15 + 0.15 * n), radius = math.min(110, 32 + 4 * n), damage = 1.5 + 0.5 * n }
+end
+
+-- kills needed, and how much you heal
+local function vampire(n) return math.max(4, 12 - 2 * n), math.max(1, n - 3) end
+
+------------------------------------------------------------------------
+-- THE POWERS
+------------------------------------------------------------------------
+powers.list = {
+    {
+        id = "blade", name = "SHARP BLADE", rarity = "common", desc = "sword hits 50% harder",
+        now = function(n) return "sword does " .. 1 + 0.5 * n .. " damage" end,
+        icon = { ".......SW", "......SWS", ".....SWS.", "....SWS..", "B..SWS...", ".BSWS....", "..BS.....", ".B.B.....", "B........" },
+        -- no hook: player.lua asks game.has("blade") when the sword hits
+    },
+    {
+        id = "boots", name = "SWIFT BOOTS", rarity = "common", desc = "run 10% faster",
+        now = function(n) return "+" .. math.floor((powers.speed(n) - 1) * 100 + 0.5) .. "% speed" end,
+        icon = { ".........", "..BBB....", "..BOB....", "..BOB....", "W.BOB....", "WWBOOBB..", ".WBOOOOB.", "..NNNNNN.", "........." },
+    },
+    {
+        id = "thorns", name = "THORN COAT", rarity = "common", desc = "getting hurt stabs everyone near",
+        now = function(n) return 1 + n .. " damage to everyone near" end,
+        icon = { "....G....", ".G..G..G.", "..GGFGG..", "..GFFFG..", "GGFFRFFGG", "..GFFFG..", "..GGFGG..", ".G..G..G.", "....G...." },
+        onHurt = function(game, n, p)
+            fx.ring(p.x, p.y, 44, 0.35, COLORS.G)
+            fx.burst(p.x, p.y, { count = 20, speed = 130, up = 30, life = 0.4, colors = { COLORS.G, COLORS.F } })
+            for _, e in ipairs(powers.nearby(game, p.x, p.y, 44)) do powers.damage(e, 1 + n, p.x, p.y, game) end
+        end,
+    },
+    {
+        id = "acorn", name = "LUCKY ACORN", rarity = "common", desc = "more gold and better chests",
+        now = function(n) return "+" .. 0.25 * n .. " coins per kill" end,
+        icon = { "....N....", "....N....", "..NNNNN..", ".NBNBNBN.", ".NNNNNNN.", "..OYOOO..", "..OYOOO..", "...OOO...", "....O...." },
+        onKill = function(game, n, e)
+            -- 2.25 coins means: 2 for sure, and a 25% chance of a third
+            local coins = 0.25 * n
+            local count = math.floor(coins) + (love.math.random() < coins % 1 and 1 or 0)
+            for _ = 1, math.min(count, 12) do game.dropCoin(e.x, e.y - 2) end
+        end,
+    },
+    {
+        id = "split", name = "SPLIT ARROW", rarity = "rare", desc = "shoot 2 extra arrows",
+        now = function(n) return 2 * n .. " extra arrows" end,
+        icon = { "W...W...W", "SW..W..WS", ".B..B..B.", ".B..B..B.", "..B.B.B..", "..B.B.B..", "...BBB...", "....B....", "...R.R..." },
+        onShoot = function(game, n, p, power)
+            local base = math.atan2(p.aimY, p.aimX)
+            local gap = math.min(0.2, math.pi / (n + 1))   -- at high levels they fill the whole circle
+            for i = 1, n do
+                for side = -1, 1, 2 do
+                    local a = base + side * i * gap
+                    local arrow = arrows.new(p.x + math.cos(a) * 6, p.y + math.sin(a) * 6, math.cos(a), math.sin(a), power)
+                    arrow.damage = arrow.damage * 0.5
+                    arrow.magic = true   -- vanishes after landing, so you can't farm arrows
+                    table.insert(game.arrows, arrow)
+                end
+            end
+        end,
+    },
+    {
+        id = "heart", name = "BIG HEART", rarity = "rare", desc = "+1 max health",
+        now = function(n) return "+" .. n .. " max health" end,
+        icon = { ".........", ".RRR.RRR.", "RPPRRRRRR", "RPRRRRRRR", "RRRRRRRRR", ".RRRRRRR.", "..RRRRR..", "...RRR...", "....R...." },
+        onGain = function(game)
+            for _, p in ipairs(game.players) do
+                p.maxHp = p.maxHp + 1
+                if not p.dead then p:heal(1) p.hud:onHeal() end
+            end
+        end,
+    },
+    {
+        id = "firedash", name = "FIRE DASH", rarity = "rare", desc = "your dash leaves burning ground",
+        now = function(n) return 0.5 * n .. " damage per burn, lasts " .. math.min(6, 1.2 + 0.4 * n) .. "s" end,
+        icon = { "....R....", "...RR....", "...ROR...", "..ROOR.R.", ".RROOORR.", ".ROOYOOR.", ".ROYYYOR.", "..OYWYO..", "...OOO..." },
+        update = function(game, n, dt)
+            local S = game.powers
+            for _, p in ipairs(game.players) do
+                if p:isDashing() and not p.dead then
+                    p.fireT = (p.fireT or 0) - dt
+                    if p.fireT <= 0 then
+                        p.fireT = 0.03
+                        table.insert(S.flames, { x = p.x, y = p.y, life = math.min(6, 1.2 + 0.4 * n), damage = 0.5 * n, seed = love.math.random() * 10 })
+                    end
+                end
+            end
+        end,
+    },
+    {
+        id = "mushroom", name = "BOOM SHROOM", rarity = "rare", desc = "enemies may explode when they die",
+        now = function(n) local b = boom(n) return math.floor(b.chance * 100 + 0.5) .. "% chance, " .. b.damage .. " damage" end,
+        icon = { ".........", "..RRRRR..", ".RWWRRRR.", "RRWWRRWRR", "RRRRRRRRR", "RRRWRRRRR", "...SWW...", "...SWW...", "...SWW..." },
+        onKill = function(game, n, e)
+            local b = boom(n)
+            if love.math.random() < b.chance then explode(game, e.x, e.y, b.radius, b.damage) end
+        end,
+    },
+    {
+        id = "bees", name = "ANGRY BEES", rarity = "rare", desc = "a bee fights for you",
+        now = function(n) return beeCount(n) .. (n == 1 and " bee, " or " bees, ") .. ("%.2g"):format(beeDamage(n)) .. " damage each" end,
+        icon = { "..WW.WW..", ".WSSWSSW.", ".WSSWSSW.", "..WWWWW..", ".KYKYKYY.", "KKYKYKYKY", ".KYKYKYY.", "..YKYKY..", "........." },
+        update = function(game, n, dt)
+            local S = game.powers
+            while #S.bees < beeCount(n) do
+                table.insert(S.bees, { x = game.player.x, y = game.player.y, vx = 0, vy = 0, wait = 0, seed = #S.bees * 2.4 })
+            end
+            for _, b in ipairs(S.bees) do
+                b.wait = math.max(0, b.wait - dt)
+                local p = game.target(b.x, b.y)
+                local e = b.wait == 0 and game.state ~= "dead" and powers.nearby(game, p.x, p.y, 95)[1]
+                -- no enemy? buzz in a circle around the hero
+                local a = S.t * 2.5 + b.seed
+                local tx, ty = p.x + math.cos(a) * 18, p.y + math.sin(a) * 12
+                if e then tx, ty = e.x, e.y end
+                local nx, ny = util.norm(tx - b.x, ty - b.y)
+                local speed = math.min(130, util.dist(tx, ty, b.x, b.y) * 8)
+                b.vx, b.vy = util.damp(b.vx, nx * speed, 7, dt), util.damp(b.vy, ny * speed, 7, dt)
+                b.x, b.y = b.x + b.vx * dt, b.y + b.vy * dt
+                if e and util.dist(b.x, b.y, e.x, e.y) < e.hw + 4 then
+                    powers.damage(e, beeDamage(n), b.x, b.y, game)
+                    b.wait = 0.9
+                    b.vx, b.vy = -nx * 90, -ny * 90   -- bounce off
+                end
+            end
+        end,
+    },
+    {
+        id = "storm", name = "STORM HIT", rarity = "epic", desc = "every 5th hit calls lightning",
+        now = function(n) return "hits " .. n + 1 .. " enemies for " .. 1.5 + 0.5 * n .. " damage" end,
+        icon = { ".....YY..", "....YY...", "...YYY...", "..YYY....", ".YYYWYY..", "...WYY...", "..YYY....", "..YY.....", ".Y......." },
+        onHit = function(game, n, e)
+            local S = game.powers
+            S.hits = S.hits + 1
+            if S.hits % 5 ~= 0 then return end
+            for i, other in ipairs(powers.nearby(game, e.x, e.y, 110)) do
+                if i > n + 1 then break end
+                -- a jagged line from the sky, remade for every bolt
+                local points, x = {}, other.x
+                for step = 0, 8 do
+                    table.insert(points, math.floor(x + (step == 8 and 0 or util.rand(-6, 6))))
+                    table.insert(points, math.floor(other.y - (8 - step) * 14))
+                end
+                table.insert(S.bolts, { points = points, x = other.x, y = other.y, life = 0.22 })
+                fx.ring(other.x, other.y, 18, 0.25, COLORS.C)
+                powers.damage(other, 1.5 + 0.5 * n, other.x, other.y + 1, game)
+            end
+            fx.shake(0.25)
+            assets.play("bowpower", 0.4, 0.1, 1.4)
+        end,
+    },
+    {
+        id = "vampire", name = "VAMPIRE TOOTH", rarity = "epic", desc = "kills slowly heal you",
+        now = function(n) local kills, heal = vampire(n) return "heal " .. heal .. " every " .. kills .. " kills" end,
+        icon = { ".........", ".RRRRRRR.", ".WWWWWWW.", ".WWSWWSW.", "..WW.WW..", "..WW.WW..", "...W..W..", "...R..R..", "......R.." },
+        onKill = function(game, n)
+            local S = game.powers
+            S.kills = S.kills + 1
+            local kills, heal = vampire(n)
+            if S.kills < kills then return end
+            S.kills = 0
+            for _, p in ipairs(game.players) do
+                if not p.dead and p:heal(heal) then
+                    p.hud:onHeal()
+                    fx.text(p.x, p.y - 22, "+" .. heal, COLORS.R)
+                    assets.play("heal", 0.4, 0.05, 0.8)
+                end
+            end
+        end,
+    },
+    {
+        id = "moon", name = "MOON BLADE", rarity = "legendary", desc = "your sword throws waves of light",
+        now = function(n) local m = moon(n) return m.damage .. " damage, reach " .. m.reach .. (m.waves > 1 and ", " .. m.waves .. " waves" or "") end,
+        icon = { "...YYY...", ".YYY.....", ".YYW.....", "YYW......", "YYW......", "YYW......", ".YYW...Y.", ".YYYYYY..", "...YYY..." },
+        onSwing = function(game, n, p)
+            local cx, cy = p:center()
+            local m = moon(n)
+            local base = math.atan2(p.aimY, p.aimX)
+            for i = 1, m.waves do
+                local a = base + (i - (m.waves + 1) / 2) * 0.35
+                local dx, dy = math.cos(a), math.sin(a)
+                table.insert(game.powers.waves, { x = cx + dx * 10, y = cy + dy * 10, dx = dx, dy = dy,
+                    life = m.reach / WAVE_SPEED, damage = m.damage, size = m.size, hit = {} })
+            end
+            assets.play("orb", 0.25, 0.1, 1.5)
+        end,
+    },
+}
+
+powers.byId = {}
+for _, d in ipairs(powers.list) do powers.byId[d.id] = d end
+
+------------------------------------------------------------------------
+-- the collection you carry during one run (shared by both players)
+------------------------------------------------------------------------
+function powers.new()
+    return { n = {}, order = {}, t = 0, hits = 0, kills = 0, opened = 0,
+        flames = {}, bees = {}, bolts = {}, waves = {} }
+end
+
+-- Things lying around in the old clearing shouldn't follow you.
+function powers.enterRoom(game)
+    local S = game.powers
+    S.flames, S.bolts, S.waves, S.bees = {}, {}, {}, {}
+end
+
+function powers.add(game, id)
+    local S = game.powers
+    if not S.n[id] then table.insert(S.order, id) end
+    S.n[id] = (S.n[id] or 0) + 1
+    local d = powers.byId[id]
+    if d.onGain then d.onGain(game, S.n[id]) end
+end
+
+-- Tell every power you own that something happened.
+function powers.call(game, hook, ...)
+    for _, id in ipairs(game.powers.order) do
+        local f = powers.byId[id][hook]
+        if f then f(game, game.powers.n[id], ...) end
+    end
+end
+
+-- Pick a random power. Rare ones have a smaller "weight": imagine a wheel
+-- where each power gets a slice as big as its weight, then we spin it.
+-- minOrder: only this rarity or better (boss chests).
+function powers.roll(game, minOrder)
+    local S = game.powers
+    local luck = S.n.acorn or 0
+    local count, pool, total = {}, {}, 0
+    local function allowed(d)
+        return (not d.max or (S.n[d.id] or 0) < d.max) and powers.rarities[d.rarity].order >= (minOrder or 1)
+    end
+    for _, d in ipairs(powers.list) do
+        if allowed(d) then count[d.rarity] = (count[d.rarity] or 0) + 1 end
+    end
+    for _, d in ipairs(powers.list) do
+        if allowed(d) then
+            local r = powers.rarities[d.rarity]
+            -- powers of one rarity share its weight
+            local w = r.weight * (1 + r.luck * luck) / count[d.rarity]
+            total = total + w
+            table.insert(pool, { d = d, w = w })
+        end
+    end
+    local spin = love.math.random() * total
+    for _, item in ipairs(pool) do
+        spin = spin - item.w
+        if spin <= 0 then return item.d end
+    end
+    return pool[#pool].d
+end
+
+function powers.update(dt, game)
+    local S = game.powers
+    S.t = S.t + dt
+    powers.call(game, "update", dt)
+
+    for i = #S.flames, 1, -1 do
+        local f = S.flames[i]
+        f.life = f.life - dt
+        for _, e in ipairs(powers.nearby(game, f.x, f.y, 6)) do
+            if (e.burnAt or 0) <= S.t then   -- burn each enemy 3 times a second at most
+                e.burnAt = S.t + 0.33
+                powers.damage(e, f.damage, f.x, f.y, game)
+            end
+        end
+        if f.life <= 0 then table.remove(S.flames, i) end
+    end
+    for i = #S.bolts, 1, -1 do
+        S.bolts[i].life = S.bolts[i].life - dt
+        if S.bolts[i].life <= 0 then table.remove(S.bolts, i) end
+    end
+    for i = #S.waves, 1, -1 do
+        local w = S.waves[i]
+        w.life = w.life - dt
+        w.x, w.y = w.x + w.dx * WAVE_SPEED * dt, w.y + w.dy * WAVE_SPEED * dt
+        for _, e in ipairs(powers.nearby(game, w.x, w.y + 4, w.size - 1)) do
+            if not w.hit[e] then
+                w.hit[e] = true
+                powers.damage(e, w.damage, w.x - w.dx * 20, w.y - w.dy * 20, game)
+            end
+        end
+        if w.life <= 0 or game.room:isSolidAt(w.x, w.y + 6) then
+            fx.burst(w.x, w.y, { count = 5, speed = 40, up = 20, life = 0.3, size = 1, colors = { COLORS.Y, COLORS.W } })
+            table.remove(S.waves, i)
+        end
+    end
+end
+
+------------------------------------------------------------------------
+-- drawing
+------------------------------------------------------------------------
+
+-- Top-left corner at (x, y); `size` = screen pixels per icon pixel.
+function powers.drawIcon(d, x, y, size, alpha)
+    for row = 1, 9 do
+        for col = 1, 9 do
+            local c = COLORS[d.icon[row]:sub(col, col)]
+            if c then
+                love.graphics.setColor(c[1], c[2], c[3], alpha or 1)
+                love.graphics.rectangle("fill", x + (col - 1) * size, y + (row - 1) * size, size, size)
+            end
+        end
+    end
+    love.graphics.setColor(1, 1, 1)
+end
+
+function powers.drawFloor(S)
+    for _, f in ipairs(S.flames) do
+        local h = math.floor(3 + love.math.noise(S.t * 9, f.seed) * 5 * math.min(1, f.life * 2))
+        local x, y = math.floor(f.x), math.floor(f.y)
+        love.graphics.setColor(0.95, 0.3, 0.15)
+        love.graphics.rectangle("fill", x - 3, y - h + 1, 6, h)
+        love.graphics.setColor(1, 0.65, 0.2)
+        love.graphics.rectangle("fill", x - 2, y - h + 3, 4, math.max(1, h - 2))
+        love.graphics.setColor(1, 0.95, 0.6)
+        love.graphics.rectangle("fill", x - 1, y - 1, 2, 2)
+    end
+    love.graphics.setColor(1, 1, 1)
+end
+
+function powers.drawTop(S)
+    for _, b in ipairs(S.bees) do
+        local x, y = math.floor(b.x), math.floor(b.y - 10 + math.sin(S.t * 9 + b.seed) * 2)
+        assets.shadow(b.x, b.y, 2, 8)
+        love.graphics.setColor(1, 1, 1, 0.8)
+        love.graphics.rectangle("fill", x - 1, y - (math.floor(S.t * 30) % 2) - 2, 3, 2)
+        love.graphics.setColor(0.12, 0.08, 0.12)
+        love.graphics.rectangle("fill", x - 3, y - 1, 7, 5)
+        love.graphics.setColor(COLORS.Y)
+        love.graphics.rectangle("fill", x - 2, y, 2, 3)
+        love.graphics.rectangle("fill", x + 1, y, 2, 3)
+    end
+    love.graphics.setLineStyle("rough")
+    for _, w in ipairs(S.waves) do
+        local a = math.atan2(w.dy, w.dx)
+        for i, c in ipairs({ COLORS.Y, COLORS.W }) do
+            love.graphics.setColor(c[1], c[2], c[3], math.min(1, w.life * 12))
+            love.graphics.setLineWidth(4 - i)
+            love.graphics.arc("line", "open", w.x - w.dx * 8, w.y - w.dy * 8, w.size - i, a - 0.9, a + 0.9)
+        end
+    end
+    for _, b in ipairs(S.bolts) do
+        for i, c in ipairs({ COLORS.C, COLORS.W }) do
+            love.graphics.setColor(c[1], c[2], c[3], math.min(1, b.life * 8))
+            love.graphics.setLineWidth(i == 1 and 3 or 1)
+            love.graphics.line(b.points)
+        end
+    end
+    love.graphics.setLineWidth(1)
+    love.graphics.setColor(1, 1, 1)
+end
+
+function powers.lights(S, out)
+    for i, f in ipairs(S.flames) do
+        if i % 3 == 1 then table.insert(out, { x = f.x, y = f.y, r = 22, color = { 1, 0.5, 0.2 }, power = 0.5 }) end
+    end
+    for _, b in ipairs(S.bolts) do table.insert(out, { x = b.x, y = b.y, r = 60, color = { 0.6, 0.85, 1 }, power = b.life * 4 }) end
+    for _, w in ipairs(S.waves) do table.insert(out, { x = w.x, y = w.y, r = 24, color = { 1, 0.9, 0.5 }, power = 0.6 }) end
+end
+
+-- The powers you own, in a column down the left edge.
+function powers.drawHud(S, top)
+    love.graphics.setFont(assets.font)
+    for i, id in ipairs(S.order) do
+        local d = powers.byId[id]
+        local x, y = 3, top + (i - 1) * 12
+        love.graphics.setColor(0.06, 0.05, 0.09, 0.8)
+        love.graphics.rectangle("fill", x, y, 11, 11)
+        powers.drawIcon(d, x + 1, y + 1, 1)
+        if S.n[id] > 1 then
+            love.graphics.setColor(0.06, 0.05, 0.09, 0.8)
+            love.graphics.rectangle("fill", x + 11, y, assets.font:getWidth("x" .. S.n[id]) + 3, 11)
+            love.graphics.setColor(0, 0, 0)
+            love.graphics.print("x" .. S.n[id], x + 14, y + 1)
+            love.graphics.setColor(powers.rarities[d.rarity].color)
+            love.graphics.print("x" .. S.n[id], x + 13, y)
+        end
+    end
+    love.graphics.setColor(1, 1, 1)
+end
+
+return powers
