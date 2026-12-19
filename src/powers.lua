@@ -25,6 +25,7 @@ local fx = require("src.fx")
 local arrows = require("src.arrows")
 
 local powers = {}
+local FIRE_COLORS                 -- made the first time something burns
 local show = util.showDamage   -- damage in texts is 10 times bigger, like the numbers on screen
 
 -- weight: how often it shows up. Bigger = more common.
@@ -68,6 +69,19 @@ function powers.nearby(game, x, y, radius)
     table.sort(list, function(a, b) if a.d == b.d then return a.i < b.i end return a.d < b.d end)
     for i, item in ipairs(list) do list[i] = item.e end
     return list
+end
+
+-- Just the closest one: same answer as nearby(...)[1] without building and
+-- sorting a list. Every bee asks this every frame.
+function powers.nearest(game, x, y, radius)
+    local best, bestD = nil, radius
+    for _, e in ipairs(game.enemies) do
+        if not e.dead and e:canBeHit() then
+            local d = util.dist(x, y, e.x, e.y) - e.hw
+            if d < bestD then best, bestD = e, d end
+        end
+    end
+    return best
 end
 
 local function explode(game, x, y, radius, damage)
@@ -182,7 +196,7 @@ powers.list = {
                     p.fireT = (p.fireT or 0) - dt
                     if p.fireT <= 0 then
                         p.fireT = 0.03
-                        table.insert(S.flames, { x = p.x, y = p.y, life = math.min(6, 1.2 + 0.4 * n), damage = 0.5 * n, seed = love.math.random() * 10 })
+                        table.insert(S.flames, { x = p.x, y = p.y, life = math.min(6, 1.2 + 0.4 * n), damage = 0.5 * n, born = S.t, seed = love.math.random() * 10 })
                     end
                 end
             end
@@ -209,7 +223,7 @@ powers.list = {
             for _, b in ipairs(S.bees) do
                 b.wait = math.max(0, b.wait - dt)
                 local p = game.target(b.x, b.y)
-                local e = b.wait == 0 and game.state ~= "dead" and powers.nearby(game, p.x, p.y, 95)[1]
+                local e = b.wait == 0 and game.state ~= "dead" and powers.nearest(game, p.x, p.y, 95)
                 -- no enemy? buzz in a circle around the hero
                 local a = S.t * 2.5 + b.seed
                 local tx, ty = p.x + math.cos(a) * 18, p.y + math.sin(a) * 12
@@ -359,7 +373,8 @@ function powers.update(dt, game)
     for i = #S.flames, 1, -1 do
         local f = S.flames[i]
         f.life = f.life - dt
-        for _, e in ipairs(powers.nearby(game, f.x, f.y, 6)) do
+        local touching = powers.nearest(game, f.x, f.y, 6) and powers.nearby(game, f.x, f.y, 6) or {}
+        for _, e in ipairs(touching) do
             if (e.burnAt or 0) <= S.t then   -- burn each enemy 3 times a second at most
                 e.burnAt = S.t + 0.33
                 powers.damage(e, f.damage, f.x, f.y, game)
@@ -394,28 +409,35 @@ end
 
 -- Top-left corner at (x, y); `size` = screen pixels per icon pixel.
 function powers.drawIcon(d, x, y, size, alpha)
-    for row = 1, 9 do
-        for col = 1, 9 do
-            local c = COLORS[d.icon[row]:sub(col, col)]
-            if c then
-                love.graphics.setColor(c[1], c[2], c[3], alpha or 1)
-                love.graphics.rectangle("fill", x + (col - 1) * size, y + (row - 1) * size, size, size)
-            end
-        end
-    end
+    d.image = d.image or assets.iconImage(d.icon, COLORS)
+    love.graphics.setColor(1, 1, 1, alpha or 1)
+    love.graphics.draw(d.image, x, y, 0, size, size)
     love.graphics.setColor(1, 1, 1)
 end
 
 function powers.drawFloor(S)
+    if #S.flames == 0 then return end
+    -- burnt ground first, then all the flames together
     for _, f in ipairs(S.flames) do
-        local h = math.floor(3 + love.math.noise(S.t * 9, f.seed) * 5 * math.min(1, f.life * 2))
-        local x, y = math.floor(f.x), math.floor(f.y)
-        love.graphics.setColor(0.95, 0.3, 0.15)
-        love.graphics.rectangle("fill", x - 3, y - h + 1, 6, h)
-        love.graphics.setColor(1, 0.65, 0.2)
-        love.graphics.rectangle("fill", x - 2, y - h + 3, 4, math.max(1, h - 2))
-        love.graphics.setColor(1, 0.95, 0.6)
-        love.graphics.rectangle("fill", x - 1, y - 1, 2, 2)
+        love.graphics.setColor(0.1, 0.05, 0.05, 0.3 * math.min(1, f.life * 2))
+        love.graphics.ellipse("fill", math.floor(f.x), math.floor(f.y), 6, 3)
+    end
+    FIRE_COLORS = FIRE_COLORS or assets.fireColors(0)
+    assets.startFire(S.t, FIRE_COLORS)
+    for _, f in ipairs(S.flames) do
+        -- pops up quickly, shrinks away at the end; higher levels burn bigger
+        local grow = math.min(1, (S.t - f.born) * 7, f.life * 1.8)
+        local size = 15 + math.min(9, f.damage * 1.5)
+        assets.drawFlame(f.x, f.y + 2, size, size * 1.35, 0.35 + 0.6 * grow, f.seed / 10)
+    end
+    love.graphics.setShader()
+    -- embers floating up
+    for i, f in ipairs(S.flames) do
+        local t = (S.t * 0.9 + f.seed) % 1
+        if i % 2 == 0 and f.life > 0.3 then
+            love.graphics.setColor(1, 0.85 - t * 0.4, 0.35, 1 - t)
+            love.graphics.rectangle("fill", math.floor(f.x + math.sin(S.t * 4 + f.seed) * 4), math.floor(f.y - 8 - t * 18), 1, 1)
+        end
     end
     love.graphics.setColor(1, 1, 1)
 end

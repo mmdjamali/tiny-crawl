@@ -121,8 +121,7 @@ function roulette.update(self, dt, game)
             self.kick = 3   -- the pointers jump on every tick
             assets.play("select", 0.35, 0, 0.8 + 0.6 * here / WIN)
         end
-        -- a press skips ahead (but not the one that opened the chest)
-        if press and self.t > 0.2 then self.t = math.max(self.t, self.time) end
+        -- presses do nothing here on purpose: the wait is the exciting part
         if self.t >= self.time + PAUSE then reveal(self, game) end
     elseif press and self.t > self.party.hold then
         return true

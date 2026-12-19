@@ -5,6 +5,7 @@ local assets = require("src.assets")
 local util = require("src.util")
 local fx = require("src.fx")
 local input = require("src.input")
+local path = require("src.path")
 
 local T = assets.T
 local Enemy = {}
@@ -40,6 +41,7 @@ function Enemy.new(kind, x, y, depth)
     self.state, self.timer = "idle", util.rand(0.3, 0.9)
     self.t = love.math.random() * 10
     self.face = 1
+    self.flank = util.rand(-26, 26)   -- which side this one likes to come from
     self.dead = false
     self.dyingT = nil
     return self
@@ -49,19 +51,52 @@ function Enemy:center() return self.x, self.y - 6 - self.z end
 function Enemy:spawned() return self.spawnT >= SPAWN_TIME end
 function Enemy:canBeHit() return self:spawned() and not self.dyingT end
 
--- Each behavior sets self.vx/vy (and z for jumpers) toward the player.
+-- Where does this monster want to go? Returns x, y, and true if that's only
+-- a stop on the way around something.
+function Enemy:goal(game)
+    if game.allDead() then
+        -- you're down: lose interest and wander around
+        local now = game.room.time
+        if not self.wanderX or now > self.wanderUntil or util.dist(self.x, self.y, self.wanderX, self.wanderY) < 8 then
+            self.wanderUntil = now + util.rand(1.5, 3)
+            self.wanderX, self.wanderY = game.room:randomFloor(self.x, self.y, 30)
+        end
+        if self.def.flying then return self.wanderX, self.wanderY, false end
+        return path.next(game.room, self, self.wanderX, self.wanderY)
+    end
+    local p = game.target(self.x, self.y)
+    local dx, dy = p.x - self.x, p.y - self.y
+    local d = util.len(dx, dy)
+    -- from far away, aim a bit to one side of the hero. Everyone picks their
+    -- own side, so a group spreads out and surrounds you.
+    local gx, gy = p.x, p.y
+    if d > 45 then
+        local side = self.flank * math.min(1, (d - 45) / 50)
+        gx, gy = p.x - dy / d * side, p.y + dx / d * side
+        if game.room:boxHits(gx, gy, self.hw, self.hh) then gx, gy = p.x, p.y end
+    end
+    if self.def.flying then return gx, gy, false end
+    return path.next(game.room, self, gx, gy)
+end
+
+-- Each behavior sets self.vx/vy (and z for jumpers) toward its goal.
 local behaviors = {}
 
 -- Slime: waits, squishes down (anticipation!), then hops at you.
-function behaviors.slime(self, dt, player)
+function behaviors.slime(self, dt, game)
     self.timer = self.timer - dt
     if self.state == "idle" then
         self.vx, self.vy = 0, 0
         -- the last 0.3s before a jump: squash down to "load the spring"
         self.squash.target = self.timer < 0.3 and 0.5 or 0
         if self.timer <= 0 then
-            local dx, dy = util.norm(player.x - self.x + util.rand(-12, 12), player.y - self.y + util.rand(-12, 12))
-            self.vx, self.vy = dx * 75, dy * 75
+            local gx, gy, stop = self:goal(game)
+            local miss = stop and 2 or 12         -- careful around corners, sloppy when pouncing
+            local ox, oy = gx - self.x + util.rand(-miss, miss), gy - self.y + util.rand(-miss, miss)
+            local dx, dy = util.norm(ox, oy)
+            -- a jump lasts 0.46s: land on the stop instead of flying past it
+            local speed = stop and util.clamp(util.len(ox, oy) / 0.46, 25, 75) or 75
+            self.vx, self.vy = dx * speed, dy * speed
             self.vz = 110
             self.state = "jump"
             self.squash.target = 0
@@ -80,9 +115,10 @@ function behaviors.slime(self, dt, player)
     end
 end
 
--- Bat: flutters toward you on a wobbly path.
-function behaviors.bat(self, dt, player)
-    local dx, dy = player.x - self.x, player.y - 6 - self.y
+-- Bat: flutters toward you on a wobbly path, over trees and logs.
+function behaviors.bat(self, dt, game)
+    local gx, gy = self:goal(game)
+    local dx, dy = gx - self.x, gy - 6 - self.y
     local nx, ny = util.norm(dx, dy)
     -- add a sideways wobble so it zig-zags
     local wob = math.sin(self.t * 4) * 0.9
@@ -93,15 +129,18 @@ function behaviors.bat(self, dt, player)
 end
 
 -- Spider: freezes, then skitters fast in bursts.
-function behaviors.spider(self, dt, player)
+function behaviors.spider(self, dt, game)
     self.timer = self.timer - dt
     if self.state == "idle" then
         self.vx = util.approach(self.vx, 0, 600 * dt)
         self.vy = util.approach(self.vy, 0, 600 * dt)
         if self.timer <= 0 then
-            local a = math.atan2(player.y - self.y, player.x - self.x) + util.rand(-0.7, 0.7)
+            local gx, gy, stop = self:goal(game)
+            local miss = stop and 0.1 or 0.7
+            local a = math.atan2(gy - self.y, gx - self.x) + util.rand(-miss, miss)
             self.vx, self.vy = math.cos(a) * 120, math.sin(a) * 120
             self.state, self.timer = "run", util.rand(0.2, 0.35)
+            if stop then self.timer = util.clamp(util.dist(self.x, self.y, gx, gy) / 120, 0.08, 0.35) end
         end
     elseif self.timer <= 0 then
         self.state, self.timer = "idle", util.rand(0.35, 0.8)
@@ -109,8 +148,9 @@ function behaviors.spider(self, dt, player)
 end
 
 -- Ghost: slow and floaty, ignores obstacles, fades in and out.
-function behaviors.ghost(self, dt, player)
-    local nx, ny = util.norm(player.x - self.x, player.y - self.y)
+function behaviors.ghost(self, dt, game)
+    local gx, gy = self:goal(game)
+    local nx, ny = util.norm(gx - self.x, gy - self.y)
     self.vx = util.damp(self.vx, nx * 28, 2, dt)
     self.vy = util.damp(self.vy, ny * 28, 2, dt)
     self.z = 6 + math.sin(self.t * 2) * 3
@@ -138,15 +178,15 @@ function Enemy:update(dt, game)
         return
     end
 
-    behaviors[self.kind](self, dt, game.target(self.x, self.y))
+    behaviors[self.kind](self, dt, game)
 
     -- knockback fades out quickly
     local k = math.exp(-10 * dt)
     self.kx, self.ky = self.kx * k, self.ky * k
 
     local dx, dy = (self.vx * self.speedMul + self.kx) * dt, (self.vy * self.speedMul + self.ky) * dt
-    if self.kind == "ghost" then
-        -- ghosts float through props but stay in the room
+    if self.def.flying then
+        -- flyers pass over props but stay in the clearing
         self.x = util.clamp(self.x + dx, 20, 18 * 16 - 20)
         self.y = util.clamp(self.y + dy, 40, 10 * 16 - 20)
     else
@@ -167,7 +207,10 @@ end
 -- soft = damage from a power: less push, no screen freeze, no interrupting.
 function Enemy:hurt(damage, dirX, dirY, game, soft)
     self.hp = self.hp - damage
-    if not self.quiet then fx.damage(self, self.x, self.y - 18 - self.z, damage) end
+    if not self.quiet then
+        fx.damage(self, self.x, self.y - 18 - self.z, damage)
+        game.addHit()
+    end
     self.flash = 0.1
     local push = soft and 60 or 190
     self.kx, self.ky = dirX * push, dirY * push
@@ -204,7 +247,7 @@ function Enemy:die(game)
 end
 
 function Enemy:collectDrawables(list)
-    table.insert(list, { y = self.y, draw = function() self:draw() end })
+    table.insert(list, util.drawEntry(self, self.y))
 end
 
 function Enemy:draw()

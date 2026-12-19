@@ -48,16 +48,11 @@ local ICON_COLORS = {
     T = { 0.8, 0.85, 0.9 }, F = { 1, 1, 1 },
 }
 
+local iconImages = {}
 local function drawIcon(icon, x, y, alpha)
-    for row = 1, #icon do
-        for col = 1, #icon[row] do
-            local c = ICON_COLORS[icon[row]:sub(col, col)]
-            if c then
-                love.graphics.setColor(c[1], c[2], c[3], alpha)
-                love.graphics.rectangle("fill", x + col - 1, y + row - 1, 1, 1)
-            end
-        end
-    end
+    iconImages[icon] = iconImages[icon] or assets.iconImage(icon, ICON_COLORS)
+    love.graphics.setColor(1, 1, 1, alpha)
+    love.graphics.draw(iconImages[icon], x, y)
 end
 
 -- p: whose health this HUD tracks (player 1 unless given).
@@ -182,41 +177,46 @@ function Hud:draw(game, w, h, p, oy)
     self:drawBossBar(game, w, h)
 end
 
-local FIRE = {
-    { { 0.75, 0.13, 0.16 }, { 1, 0.45, 0.12 }, { 1, 0.86, 0.35 } },      -- outer, middle, core
-    { { 0.16, 0.2, 0.78 }, { 0.2, 0.6, 1 }, { 0.75, 0.97, 1 } },         -- the same for blue fire
-}
-
--- Swirling fire (see fireShader in assets.lua), its bottom middle at (cx, y).
+-- Flickering fire (see fireShader in assets.lua), its bottom middle at (cx, y).
 local function drawFire(cx, y, w, h, heat, blue, time)
-    local shader = assets.fireShader
-    local function mixed(i)
-        local a, b = FIRE[1][i], FIRE[2][i]
-        return { util.lerp(a[1], b[1], blue), util.lerp(a[2], b[2], blue), util.lerp(a[3], b[3], blue) }
-    end
-    shader:send("time", time % 200)
-    shader:send("heat", heat)
-    shader:send("outer", mixed(1))
-    shader:send("middle", mixed(2))
-    shader:send("core", mixed(3))
-    love.graphics.setShader(shader)
-    love.graphics.setColor(1, 1, 1)
-    love.graphics.draw(assets.pixel, cx - math.floor(w / 2), y - h, 0, w, h)
+    local colors = assets.fireColors(blue)
+
+    -- a soft glow behind it that breathes a little
+    local glow = math.min(1, heat) * (0.5 + 0.12 * love.math.noise(time * 5))
+    local r = 24 + 12 * heat
+    love.graphics.setBlendMode("add")
+    love.graphics.setColor(colors[2][1] * glow, colors[2][2] * glow, colors[2][3] * glow)
+    love.graphics.draw(assets.glow, cx - r, y - 10 - r, 0, r * 2 / assets.glow:getWidth())
+    love.graphics.setBlendMode("alpha")
+
+    assets.startFire(time, colors)
+    assets.drawFlame(cx, y, w, h, heat)
     love.graphics.setShader()
+
+    -- sparks: each one loops on its own clock, rising and swaying
+    for i = 1, math.floor(3 + heat * 6) do
+        local t = (time * (0.55 + i * 0.07) + i * 0.37) % 1
+        local side = ((i * 0.618) % 1 - 0.5) * w * 0.6
+        local sx = cx + side * (1 - t * 0.3) + math.sin(time * 5 + i * 2) * 3 * t
+        local c = t < 0.4 and colors[4] or colors[3]
+        love.graphics.setColor(c[1], c[2], c[3], math.min(1, (1 - t) * 2.5) * math.min(1, heat * 2))
+        love.graphics.rectangle("fill", math.floor(sx), math.floor(y - 12 - t * (h - 8)), 1, 1)
+    end
+    love.graphics.setColor(1, 1, 1)
 end
 
--- The kill streak, top right. From 10 kills it burns, hotter with every
--- kill, and at 50 it turns blue.
+-- The hit streak, top right. It catches fire, burns hotter with every hit,
+-- and turns blue at the last level (see STREAK_LEVELS in game.lua).
 function Hud:drawStreak(game, w)
     local s = game.streak
     local cx = w - 32          -- everything is centered on this column
     -- the phone's pause button is in this corner, so move down there
-    local top = require("src.input").device == "touch" and 46 or 24
+    local top = require("src.input").device == "touch" and 54 or 36   -- low enough to keep the gold visible
     if s.heat > 0.03 then
-        drawFire(cx, top + 19, 60, 46, math.min(1.15, s.heat + s.flare * 0.3), s.blue, game.time)
+        drawFire(cx, top + 19, 46, 42, math.min(1.1, s.heat + s.flare * 0.3), s.blue, game.time)
     end
     if s.n < 2 then return end
-    local level = (s.n >= 50 and 3) or (s.n >= 25 and 2) or (s.n >= game.ON_FIRE and 1) or 0
+    local level = game.streakLevel()
     local font = assets.bigFont
     local str = tostring(s.n)
     local y = top - math.floor(math.abs(s.pop.x) * 2 + 0.5)
@@ -229,7 +229,7 @@ function Hud:drawStreak(game, w)
     love.graphics.setColor(1, 1, 1)
     love.graphics.print(str, x, y)
 
-    local label = ({ [0] = "STREAK", "ON FIRE!", "BLAZING!", "INFERNO!" })[level]
+    local label = ({ [0] = "HITS", "ON FIRE!", "BLAZING!", "INFERNO!" })[level]
     local lx = cx - math.floor(assets.font:getWidth(label) / 2)
     love.graphics.setFont(assets.font)
     love.graphics.setColor(0.08, 0.03, 0.06)

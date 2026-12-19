@@ -92,36 +92,43 @@ end
 function game.has(id) return game.powers.n[id] or 0 end
 function game.power(hook, ...) powers.call(game, hook, ...) end
 
--- KILL STREAK: every kill adds one. Go too long without a kill and it's
--- gone. The clock only runs while there's something left to fight.
-game.STREAK_TIME = 4
-game.ON_FIRE = 10            -- the streak burns from here on: +1 coin per kill
-function game.keepStreak() game.streak.t = game.STREAK_TIME end
-function game.addKill(x, y)
+-- HIT STREAK: every hit adds one, from your weapons and your powers. Go too
+-- long without hitting anything and it's gone. The clock never waits: it
+-- runs between fights and during chest spins too (only menus stop it).
+game.STREAK_TIME = 1
+game.STREAK_LEVELS = { 25, 75, 150 }     -- on fire, blazing, inferno
+function game.streakLevel()
+    local level = 0
+    for i, n in ipairs(game.STREAK_LEVELS) do
+        if game.streak.n >= n then level = i end
+    end
+    return level
+end
+function game.addHit()
     local s = game.streak
+    local before = game.streakLevel()
     s.n, s.t = s.n + 1, game.STREAK_TIME
     s.best = math.max(s.best, s.n)
-    s.pop.v = s.pop.v + 25
-    if s.n >= game.ON_FIRE then game.dropCoin(x, y) end
-    if s.n == game.ON_FIRE or s.n == 25 or s.n == 50 or s.n % 100 == 0 then
+    s.pop.v = math.min(60, s.pop.v + 25)
+    if game.streakLevel() > before or s.n % 250 == 0 then
         assets.play("bowpower", 0.5, 0, 0.8)
         fx.shake(0.3)
-        s.pop.v = s.pop.v + 50
+        s.pop.v = 75
         s.flare = 1          -- the fire jumps up
     end
 end
 function game.updateStreak(dt)
     local s = game.streak
     util.updateSpring(s.pop, dt)
-    -- the fire follows the streak smoothly: it grows with every kill, turns
-    -- blue around 50, and burns out when you lose it
-    local want = s.n >= game.ON_FIRE and util.clamp(0.4 + (s.n - game.ON_FIRE) / 40 * 0.6, 0, 1) or 0
-    s.heat = util.damp(s.heat, want, 4, dt)
-    s.blue = util.damp(s.blue, s.n >= 50 and 1 or 0, 3, dt)
-    s.flare = math.max(0, s.flare - dt * 2)
-    if s.n == 0 or not game.spawned or #game.enemies == 0 then return end
     s.t = s.t - dt
     if s.t <= 0 then s.n = 0 end
+    -- the fire follows the streak smoothly: it grows with every hit, turns
+    -- blue at the last level, and burns out when you lose it
+    local first, last = game.STREAK_LEVELS[1], game.STREAK_LEVELS[3]
+    local want = s.n >= first and math.min(1, 0.4 + (s.n - first) / (last - first) * 0.6) or 0
+    s.heat = util.damp(s.heat, want, 4, dt)
+    s.blue = util.damp(s.blue, s.n >= last and 1 or 0, 3, dt)
+    s.flare = math.max(0, s.flare - dt * 2)
 end
 
 function game.dropCoin(x, y) table.insert(game.pickups, items.pickup("coin", x, y)) end
@@ -229,7 +236,6 @@ function game.onBossLanded(boss)
 end
 
 function game:onBossKilled(b)
-    game.addKill(b.x, b.y - 4)
     -- its minions vanish with it
     for _, e in ipairs(game.enemies) do
         if e.minion and not e.dead and not e.dyingT then
@@ -274,7 +280,7 @@ end
 -- Called by enemies/props so drops happen in one place.
 function game:onEnemyKilled(e, x, y)
     game.power("onKill", e)
-    game.addKill(e.x, e.y - 2)
+    if game.streakLevel() > 0 then game.dropCoin(e.x, e.y - 2) end   -- on fire: a bonus coin
     for _ = 1, e.def.gold + love.math.random(0, 1) do
         table.insert(game.pickups, items.pickup("coin", e.x, e.y - 2))
     end
@@ -461,6 +467,8 @@ function game.update(dt)
         return
     end
 
+    game.updateStreak(dt)   -- up here, so chest spins and hit freezes don't stop it
+
     local restart
     if net.active then   -- in LAN play only the synced controllers count
         restart = game.players[1].ctl.consume("start") or (game.players[2] and game.players[2].ctl.consume("start"))
@@ -519,7 +527,6 @@ function game.update(dt)
     game.room:update(dt, game.players)
     for _, e in ipairs(game.enemies) do e:update(dt, game) end
     powers.update(dt, game)
-    game.updateStreak(dt)
     game.separateEnemies(dt)
     for _, it in ipairs(game.pickups) do it:update(dt, game) end
     for _, c in ipairs(game.chests) do c:update(dt, game) end
@@ -686,6 +693,13 @@ local function drawWorld()
         love.graphics.push()
         love.graphics.translate(game.OX + math.floor(fx.shakeX + 0.5), game.OY + math.floor(fx.shakeY + 0.5))
         for _, p in ipairs(game.players) do p.hud:drawHealth(p) end
+        for _, p in ipairs(game.players) do
+            if p.nearChest and game.state == "play" then
+                -- a second player on this computer always has a gamepad
+                p.nearChest:drawPrompt(game, p.ctl == input.p2 and "Y" or input.label("use"))
+                break
+            end
+        end
         fx.drawNumbers()
         love.graphics.pop()
     end
@@ -879,7 +893,7 @@ function game.draw()
         centerText("YOU FELL", 60, assets.bigFont, { 1, 0.4, 0.4 })
         centerText("forest " .. game.depth .. "   gold " .. game.gold, 88, assets.font, { 0.9, 0.85, 0.7 })
         if game.streak.best > 1 then
-            centerText("best streak " .. game.streak.best, 100, assets.font, { 1, 0.65, 0.3 })
+            centerText("best streak: " .. game.streak.best .. " hits", 100, assets.font, { 1, 0.65, 0.3 })
         end
         if math.floor(game.time * 2) % 2 == 0 then
             centerText("press " .. input.label("start") .. " to try again", 120, assets.font)

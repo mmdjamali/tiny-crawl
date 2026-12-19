@@ -71,7 +71,7 @@ function Shot:update(dt, game)
 end
 
 function Shot:collectDrawables(list)
-    table.insert(list, { y = self.y, draw = function() self:draw() end })
+    table.insert(list, util.drawEntry(self, self.y))
 end
 
 function Shot:draw()

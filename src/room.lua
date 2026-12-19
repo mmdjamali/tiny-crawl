@@ -290,19 +290,25 @@ function Room:update(dt, players)
     end
 end
 
--- The ground. Drawn first, under everything.
+-- The ground. Drawn first, under everything. It never changes, so all its
+-- tiles go into a SpriteBatch: one draw call instead of almost 300.
+-- Shadows of things that stand still are drawn here too. Switching between
+-- shapes and pictures is slow, so it's better to do all the shadows together.
 function Room:drawTiles()
-    for y = -2, Room.H do
-        for x = -2, Room.W + 1 do
-            local id = self.tiles[y][x]
-            love.graphics.draw(assets.sheetFor(id), assets.quads[id], x * 16, y * 16)
+    if not self.ground then
+        self.ground = love.graphics.newSpriteBatch(assets.townSheet, 300, "static")
+        for y = -2, Room.H do
+            for x = -2, Room.W + 1 do self.ground:add(assets.quads[self.tiles[y][x]], x * 16, y * 16) end
         end
     end
+    love.graphics.draw(self.ground)
+    for _, t in ipairs(self.trees) do assets.shadow(t.x, t.y, 7) end
+    for _, t in ipairs(self.torches) do assets.shadow(t.x, t.y, 3) end
+    for _, p in ipairs(self.props) do assets.shadow(p.x, p.y, 6) end
 end
 
 function Room:drawTree(t)
     local lean = self:wind(t.x, t.y)
-    assets.shadow(t.x, t.y, 7)
     love.graphics.setColor(t.shade, t.shade, t.shade)
     if t.kind == "tall" then
         -- both halves share the same feet, so they lean as one tree
@@ -331,7 +337,6 @@ end
 function Room:drawTorch(t)
     local f = love.math.noise(self.time * 8, t.seed)
     local x, y = t.x, t.y - 13
-    assets.shadow(t.x, t.y, 3)
     assets.draw(T.post, x, t.y + 2)
     love.graphics.setColor(1, 0.45, 0.15)
     love.graphics.rectangle("fill", x - 2, y - 3 - math.floor(f * 2), 5, 4 + math.floor(f * 2))
@@ -364,24 +369,29 @@ end
 -- behind a barrel. Each returns a {y, draw} entry.
 function Room:collectDrawables(list)
     for _, t in ipairs(self.trees) do table.insert(list, t.entry) end
-    table.insert(list, { y = 2 * 16, draw = function() self:drawGate() end })
-    for _, t in ipairs(self.torches) do
-        table.insert(list, { y = t.y, draw = function() self:drawTorch(t) end })
+    if not self.gate then
+        self.gate = { y = 2 * 16, draw = function() self:drawGate() end }
+        for _, t in ipairs(self.torches) do t.draw = function() self:drawTorch(t) end end
+        for _, d in ipairs(self.decor) do d.draw = function() self:drawDecor(d) end end
     end
-    for _, d in ipairs(self.decor) do
-        table.insert(list, { y = d.y, draw = function()
-            local s = d.squash.x * 0.5
-            assets.draw(d.tile, d.x, d.y + 1, 0, 1 + s, 1 - s, 8, 16, self:wind(d.x, d.y) * 2)
-        end })
-    end
+    table.insert(list, self.gate)
+    for _, t in ipairs(self.torches) do table.insert(list, t) end
+    for _, d in ipairs(self.decor) do table.insert(list, d) end
     for _, p in ipairs(self.props) do
-        table.insert(list, { y = p.y, draw = function()
-            assets.shadow(p.x, p.y, 6)
-            local s = p.squash.x * 0.15
-            local sx = p.shake > 0 and math.floor(math.sin(p.shake * 120) * 1.5 + 0.5) or 0
-            assets.drawFlash(p.flash > 0 and 1 or 0, p.tile, p.x + sx, p.y + 1, 0, 1 + s, 1 - s)
-        end })
+        p.draw = p.draw or function() self:drawProp(p) end
+        table.insert(list, p)
     end
+end
+
+function Room:drawDecor(d)
+    local s = d.squash.x * 0.5
+    assets.draw(d.tile, d.x, d.y + 1, 0, 1 + s, 1 - s, 8, 16, self:wind(d.x, d.y) * 2)
+end
+
+function Room:drawProp(p)
+    local s = p.squash.x * 0.15
+    local sx = p.shake > 0 and math.floor(math.sin(p.shake * 120) * 1.5 + 0.5) or 0
+    assets.drawFlash(p.flash > 0 and 1 or 0, p.tile, p.x + sx, p.y + 1, 0, 1 + s, 1 - s)
 end
 
 -- Positions that should glow in the lighting pass.

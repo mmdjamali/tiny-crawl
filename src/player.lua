@@ -7,6 +7,7 @@ local input = require("src.input")
 local arrows = require("src.arrows")
 local shots = require("src.shots")
 local powers = require("src.powers")
+local items = require("src.items")
 
 local T = assets.T
 local Player = {}
@@ -69,6 +70,7 @@ function Player:center() return self.x, self.y - 6 end
 function Player:isDashing() return self.dashT > 0 end
 
 function Player:update(dt, game)
+    self.nearChest = not self.dead and items.chestNear(game, self) or nil
     if self.dead then
         self.deathT = self.deathT + dt
         util.updateSpring(self.squash, dt)
@@ -153,6 +155,13 @@ function Player:update(dt, game)
         self.walkT = util.damp(self.walkT, math.floor(self.walkT / math.pi + 0.5) * math.pi, 20, dt)
     end
     self.idleT = self.idleT + dt
+
+    -- OPEN A CHEST. On a gamepad this is the swap button too, so use up
+    -- the swap press, or you'd open the chest AND change weapons.
+    if self.nearChest and ctl.consume("use") then
+        ctl.consume("swap")
+        self.nearChest:tryOpen(game)
+    end
 
     -- SWAP WEAPON ------------------------------------------------------
     if ctl.consume("swap") then
@@ -327,7 +336,7 @@ function Player:heal(amount)
 end
 
 function Player:collectDrawables(list)
-    table.insert(list, { y = self.y, draw = function() self:draw() end })
+    table.insert(list, util.drawEntry(self, self.y))
 end
 
 function Player:draw()

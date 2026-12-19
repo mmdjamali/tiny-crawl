@@ -12,6 +12,7 @@ local fx = require("src.fx")
 local input = require("src.input")
 local shots = require("src.shots")
 local Enemy = require("src.enemies")
+local path = require("src.path")
 
 local Boss = {}
 Boss.__index = Boss
@@ -245,7 +246,25 @@ function Boss:update(dt, game)
 
     if s == "walk" then
         self.squash.target = 0
+        if game.allDead() then
+            -- won: one last roar, then stand there looking proud
+            if not self.gloated then
+                self.gloated = true
+                assets.play("roar", 0.6, 0.05)
+                self.squash.v = self.squash.v - 16
+                fx.ring(self.x, self.y - 14, 30, 0.4, self.def.light)
+            end
+            self.timer = math.max(self.timer, 0.5)   -- no more attacks
+            p = self                                  -- nobody to walk to
+        else
+            self.gloated = false
+        end
         local nx, ny = self:aimAt(p)
+        if p ~= self and self.bossKind ~= "shaman" then
+            -- walk around trees (charging into them is still its own fault)
+            local gx, gy = path.next(room, self, p.x, p.y)
+            nx, ny = util.norm(gx - self.x, gy - self.y)
+        end
         local d = util.dist(self.x, self.y, p.x, p.y)
         if self.bossKind == "shaman" then
             -- keeps its distance, drifting around you
@@ -499,7 +518,7 @@ function Boss:hurt(damage, dirX, dirY, game, soft)
     if not self:canBeHit() then return end
     self.hp = self.hp - damage
     fx.damage(self, self.x, self.y - 36 - self.z, damage)
-    game.keepStreak()   -- a boss takes a while: hitting it keeps your streak alive
+    game.addHit()
     self.flash = 0.08
     self.kx, self.ky = dirX * 30, dirY * 30       -- bosses barely budge
     self.squash.v = self.squash.v + 5
@@ -606,7 +625,7 @@ function Boss:drawFloor()
 end
 
 function Boss:collectDrawables(list)
-    table.insert(list, { y = self.y, draw = function() self:draw() end })
+    table.insert(list, util.drawEntry(self, self.y))
 end
 
 function Boss:draw()

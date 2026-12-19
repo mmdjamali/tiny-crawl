@@ -95,15 +95,16 @@ function assets.load()
 
     -- FIRE SHADER: runs once for every pixel of a rectangle and decides its
     -- color. How it works:
-    --   1. take smooth random noise and scroll it upward
-    --   2. bend the coordinates with a few sine waves first ("domain
-    --      warping"), which makes the noise swirl like something melting
-    --   3. subtract more the higher and the further from the middle we are,
-    --      which cuts out a flame shape
-    --   4. snap the result to a few flat colors instead of a smooth blend
+    --   1. start with a candle shape: round at the bottom, pointed at the top
+    --   2. push it left and right with noise that scrolls upward. The higher
+    --      up, the bigger the push, so the base stands still and the tip dances
+    --   3. cut it into tongues with tall, thin noise that rises even faster
+    --   4. snap the result to a few flat colors, darkest at the edge
+    -- Size and seed are sneaked in through the drawing color (see drawFlame).
+    -- That way many flames can be drawn in one go, each a different one.
     assets.fireShader = love.graphics.newShader([[
         extern number time;
-        extern number heat;     // 0 = out, 1 = huge
+        extern vec3 edge;       // dark outline
         extern vec3 outer;
         extern vec3 middle;
         extern vec3 core;
@@ -117,22 +118,32 @@ function assets.load()
                        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
         }
         vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen) {
-            number x = (uv.x - 0.5) * 2.0;      // -1 left .. 1 right
-            number y = 1.0 - uv.y;              //  0 bottom .. 1 top
-            vec2 p = vec2(x * 1.5, y * 1.7 - time * 1.1);
-            p += 0.32 * vec2(sin(p.y * 2.6 + time * 1.3), cos(p.x * 2.9 - time));
-            p += 0.16 * vec2(sin(p.y * 5.3 - time * 1.9), cos(p.x * 5.9 + time * 1.5));
-            number n = noise(p * 2.0) * 0.65 + noise(p * 4.1 + 3.7) * 0.35;
+            number heat = color.r * 1.25;                   // 0 = out, 1 = huge
+            number seed = color.g * 40.0;
+            number x = (uv.x - 0.5) * 2.0;                  // -1 left .. 1 right
+            number y = (1.0 - uv.y) / (0.35 + 0.6 * heat);  // 0 bottom .. 1 tip of the flame
+            if (heat < 0.02) return vec4(0.0);
 
-            number tall = 0.3 + 0.75 * heat;
-            number side = x * x * (0.75 + y * 1.5);
-            number foot = smoothstep(0.0, 0.12, y + 0.06 - x * x * 0.12);   // rounds off the bottom
-            number f = (1.0 - y / tall - side + (n - 0.5) * 1.7) * foot;
-            if (heat < 0.02 || f < 0.12) return vec4(0.0);
-            vec3 c = outer;
-            if (f > 0.42) c = middle;
-            if (f > 0.82) c = core;
-            return vec4(c, 1.0) * color;
+            // sway: big slow waves and small quick ones, stronger higher up
+            x += (noise(vec2(x * 0.8 + 5.0 + seed, y * 1.6 - time * 1.5)) - 0.5) * y * 0.65;
+            x += (noise(vec2(x * 2.0 + 9.0 + seed, y * 3.5 - time * 2.8)) - 0.5) * y * 0.4;
+
+            // candle shape: how far inside are we? 1 = middle, 0 = edge
+            number wide = (0.5 + 0.28 * heat) * sqrt(clamp((y + 0.02) * 7.0, 0.0, 1.0))
+                        * pow(clamp(1.12 - y, 0.0, 1.0), 0.75);
+            number inside = 1.0 - abs(x) / max(wide, 0.001);
+
+            // tongues: noise stretched tall and rising
+            number n = noise(vec2(x * 3.6 + seed, y * 1.9 - time * 2.6)) * 0.65
+                     + noise(vec2(x * 7.5 + 3.0 + seed, y * 3.8 - time * 4.2)) * 0.35;
+            number f = inside * 0.95 + (n - 0.55) * (0.35 + 1.25 * y) + 0.12 - y * 0.22;
+
+            if (f < 0.1) return vec4(0.0);
+            vec3 c = edge;
+            if (f > 0.2) c = outer;
+            if (f > 0.44) c = middle;
+            if (f > 0.72) c = core;
+            return vec4(c, 1.0);
         }
     ]])
     assets.pixel = love.graphics.newImage(love.image.newImageData(1, 1))
@@ -158,6 +169,50 @@ function assets.load()
     end)
     assets.glow = love.graphics.newImage(glow)
     assets.glow:setFilter("linear", "linear")
+end
+
+-- FIRE. Call startFire once, then drawFlame as often as you like, then
+-- love.graphics.setShader() to go back to normal drawing.
+local FIRE = {   -- dark edge, outer, middle, core
+    { { 0.36, 0.06, 0.1 }, { 0.88, 0.22, 0.12 }, { 1, 0.56, 0.13 }, { 1, 0.9, 0.42 } },
+    { { 0.07, 0.07, 0.38 }, { 0.16, 0.3, 0.92 }, { 0.25, 0.68, 1 }, { 0.82, 0.98, 1 } },   -- blue fire
+}
+local FIRE_PARTS = { "edge", "outer", "middle", "core" }
+
+-- blue: 0 = orange fire, 1 = blue fire, or anything between.
+function assets.fireColors(blue)
+    local colors = {}
+    for i = 1, 4 do
+        local a, b = FIRE[1][i], FIRE[2][i]
+        colors[i] = { a[1] + (b[1] - a[1]) * blue, a[2] + (b[2] - a[2]) * blue, a[3] + (b[3] - a[3]) * blue }
+    end
+    return colors
+end
+
+function assets.startFire(time, colors)
+    local shader = assets.fireShader
+    shader:send("time", time % 200)
+    for i, part in ipairs(FIRE_PARTS) do shader:send(part, colors[i]) end
+    love.graphics.setShader(shader)
+end
+
+-- One flame standing on (x, y). heat: 0 = out, 1 = huge. seed: 0..1
+function assets.drawFlame(x, y, w, h, heat, seed)
+    love.graphics.setColor(math.min(1, heat / 1.25), seed or 0, 0)
+    love.graphics.draw(assets.pixel, math.floor(x - w / 2), math.floor(y - h), 0, w, h)
+end
+
+-- Turns pixel art written as text into a picture. Drawing the picture is one
+-- step; drawing the text pixel by pixel would be about 60, every frame.
+function assets.iconImage(rows, colors)
+    local data = love.image.newImageData(#rows[1], #rows)
+    for y = 1, #rows do
+        for x = 1, #rows[y] do
+            local c = colors[rows[y]:sub(x, x)]
+            if c then data:setPixel(x - 1, y - 1, c[1], c[2], c[3], 1) end
+        end
+    end
+    return love.graphics.newImage(data)
 end
 
 -- A 3x5 pixel font for damage numbers. LÖVE can turn a picture into a font:

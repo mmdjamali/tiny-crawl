@@ -10,6 +10,10 @@ function love.conf(t)
     t.window.resizable = true
     t.window.vsync = 1
 
+    -- parts of LÖVE this game doesn't use: skip loading them
+    t.modules.physics = false
+    t.modules.video = false
+
     -- phones and tablets: fill the screen
     if love._os == "Android" or love._os == "iOS" then
         t.window.fullscreen = true

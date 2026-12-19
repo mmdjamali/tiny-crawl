@@ -20,7 +20,7 @@ local game = require("src.game")
 local net = {}
 local PORT, FIND_PORT = 22122, 22123
 local STEP, DELAY = 1 / 60, 3
-local ACTIONS = { "up", "down", "left", "right", "attack", "dash", "start", "pause", "swap" }
+local ACTIONS = { "up", "down", "left", "right", "attack", "dash", "start", "pause", "swap", "use" }
 
 net.active = false   -- in a networked run
 net.status = nil     -- text shown on the title screen

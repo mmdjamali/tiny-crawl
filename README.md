@@ -13,6 +13,7 @@ Run it with `love .` from this folder.
 | Dash (dodges damage) | K / C / Left Shift | right click | A / B / LB / LT |
 | Swap sword / bow | Q / Tab | mouse wheel or Q | Y |
 | Pause | Esc / P | Esc / P | Start |
+| Open a chest | F | F | Y (next to it) |
 | See your powers | E / I | E / I | Back |
 | Fullscreen | F11 | F11 | |
 | Old-TV (CRT) effect on/off | F2 | F2 | |
@@ -24,15 +25,15 @@ logs, barrels and beehives drop more.
 
 **Chests and powers:** a free chest drops when a clearing is safe, and some clearings have
 another one you can buy with gold. Each one you buy makes the next cost more. Powers are
-common, rare, epic or legendary, and they level up with no limit. Boss chests are never common. Press attack
-to skip the spin.
+common, rare, epic or legendary, and they level up with no limit. Boss chests are never common. Stand next to
+one and press F to open it.
 
 **Numbers:** hits show their damage (10 times the number in the code), and coins picked up
 quickly add up.
 
-**Kill streak:** every kill adds one, and you lose it after 4 seconds without a kill while
-enemies are around. Hitting a boss keeps it alive. From 10 kills you're ON FIRE and every
-kill drops an extra coin; the fire grows at 25 and turns blue at 50.
+**Hit streak:** every hit adds one, from your weapons and your powers, and you lose it after 1
+second without a hit. At 25 hits you're ON FIRE and every kill drops a bonus coin; the fire
+grows at 75 and turns blue at 150.
 
 **Close call:** if the last enemy goes down at the same time as you, you get back up with
 1 health.
@@ -64,6 +65,7 @@ On-screen prompts change to match, and the controller rumbles on hits.
 - `src/game.lua`: game states, room flow, y-sorting, lighting, iris transition
 - `src/player.lua`: movement, sword swing, dash, waddle/squash animation
 - `src/enemies.lua`: monster types (slime, bat, spider, ghost) and their behaviors
+- `src/path.lua`: how monsters find their way around trees and logs
 - `src/boss.lua`: bosses: a state machine of wind-up, attack and recover, plus shockwaves
 - `src/shots.lua`: the glowing orbs bosses throw
 - `src/arrows.lua`: arrows: flight, sticking in walls, pickup, pixel drawing

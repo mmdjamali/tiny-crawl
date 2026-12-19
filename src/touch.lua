@@ -83,7 +83,8 @@ function touch.pressed(id, wx, wy, game)
             owners[id] = name
             b.held = true
             b.press.v = b.press.v + 12
-            input.trigger(name)
+            -- next to a chest, the swap button opens it
+            input.trigger(name == "swap" and game.player.nearChest and "use" or name)
             if name == "attack" then aimDrag = nil end
             return
         end
@@ -298,7 +299,12 @@ function touch.draw(game)
     local dx, dy = drawButton(buttons.dash, 1)
     drawPixels(ICONS.dash, dx, dy, p.dashCD > 0 and 0.35 or 0.9)
     local sx, sy = drawButton(buttons.swap, 1)
-    drawPixels(ICONS.swap, sx, sy, 0.9)
+    if p.nearChest then
+        love.graphics.setColor(1, 1, 1)
+        assets.draw(assets.T.chest, sx, sy, 0, 1, 1, 8, 8)
+    else
+        drawPixels(ICONS.swap, sx, sy, 0.9)
+    end
     local px, py = drawButton(buttons.pause, 0.8)
     drawPixels(ICONS.pause, px, py, 0.8)
     love.graphics.setColor(1, 1, 1)

@@ -11,6 +11,7 @@ local arrows = {}
 local Arrow = {}
 Arrow.__index = Arrow
 
+local PICKUP = 18  -- how close you need to be to take an arrow back
 local HEIGHT = 6   -- arrows fly at hand height above the floor
 
 -- Draws a pixel-art arrow pointing at `angle`, its tip at (x, y).
@@ -165,7 +166,7 @@ function Arrow:update(dt, game)
     -- pick up arrows lying around (whoever walks over them)
     local p = game.target(self.x, self.y)
     if self.state ~= "flying" and self.t > 0.3 and not p.dead
-        and util.dist(self.x, self.y, p.x, p.y - 4) < 10 then
+        and util.dist(self.x, self.y, p.x, p.y - 4) < PICKUP then
         self.dead = true
         p.arrows = p.arrows + 1
         p.hud:onArrows()
@@ -177,7 +178,7 @@ end
 function Arrow:collectDrawables(list)
     -- flying arrows draw above everything; others sort with the world
     local y = self.state == "flying" and self.y + 100 or self.y
-    table.insert(list, { y = y, draw = function() self:draw() end })
+    table.insert(list, util.drawEntry(self, y))
 end
 
 function Arrow:draw()
