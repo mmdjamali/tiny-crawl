@@ -16,6 +16,7 @@
 --   onHit(game, n, e)            your sword or arrow hit enemy e
 --   onKill(game, n, e)           enemy e died
 --   onHurt(game, n, p)           player p got hurt
+--   onChest(game, n)             you opened a chest
 --   update(game, n, dt)          every frame
 -- Handy helpers: powers.damage(e, amount, fromX, fromY, game)
 --                powers.nearby(game, x, y, radius)  -> enemies, closest first
@@ -154,6 +155,28 @@ powers.list = {
             local coins = 0.25 * n
             local count = math.floor(coins) + (love.math.random() < coins % 1 and 1 or 0)
             for _ = 1, math.min(count, 12) do game.dropCoin(e.x, e.y - 2) end
+        end,
+    },
+    {
+        id = "snack", name = "SNACK BOX", rarity = "common", desc = "opening a chest heals you",
+        now = function(n) return "heal " .. n .. " per chest, or " .. 4 * n .. " gold if you're full" end,
+        icon = { "....N....", "...NGG...", ".RRRNRRR.", "RPRRRRRRR", "RPRRRRRRR", "RRRRRRRRR", "RRRRRRRRR", ".RRRRRRR.", "..RR.RR.." },
+        onChest = function(game, n)
+            local healed = false
+            for _, p in ipairs(game.players) do
+                if not p.dead and p:heal(n) then
+                    healed = true
+                    p.hud:onHeal()
+                    fx.text(p.x, p.y - 22, "+" .. n, COLORS.R)
+                    fx.ring(p.x, p.y, 18, 0.4, COLORS.R)
+                end
+            end
+            if healed then assets.play("heal", 0.5, 0.05)
+            else
+                game.gold = game.gold + 4 * n
+                game.hud:onGold()
+                fx.text(game.player.x, game.player.y - 22, "+" .. 4 * n .. " GOLD", COLORS.Y)
+            end
         end,
     },
     {

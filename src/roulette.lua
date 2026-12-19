@@ -49,6 +49,7 @@ end
 local function reveal(self, game)
     self.phase, self.t = "reveal", 0
     powers.add(game, self.prize.id)
+    game.power("onChest")
     self.owned = game.powers.n[self.prize.id]
     local order = powers.rarities[self.prize.rarity].order
     local party = PARTY[self.prize.rarity]
