@@ -338,7 +338,7 @@ function Room:update(dt, players)
         d.touched = near
     end
     -- a leaf drifts down now and then
-    if love.math.random() < dt * 1.5 then
+    if not self.noLeaves and love.math.random() < dt * 1.5 then
         fx.particle({ x = self.view.x + util.rand(16, 304), y = self.view.y + util.rand(58, 178), z = 50,
             vx = util.rand(8, 18), vz = util.rand(-16, -11), drag = 0.1, life = 4.5, size = 2,
             color = util.choose({ { 0.5, 0.8, 0.4 }, { 0.95, 0.65, 0.25 } }) })

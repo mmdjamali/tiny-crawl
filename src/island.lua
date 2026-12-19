@@ -32,6 +32,7 @@ local CHEST_CHANCE = 0.65  -- how often a new hexagon has a gold chest
 --   props     solid things; plants you can walk through
 --   puddle    round patches on the ground: how many, and what kind (see PATCHES)
 --   monsters  who lives here instead of the normal ones (see Enemy.types)
+--   weather   "sand"
 -- To make your own biome, copy a block, change it, and add it to BIOME_LIST.
 Island.biomes = {
     forest = { ground = { T.grass, T.grassTufts, T.grassFlowers }, tint = { 1, 1, 1 },
@@ -41,8 +42,12 @@ Island.biomes = {
         props = { "tree", "tree", "tree", "log" }, plants = { T.mushroom, T.mushroom, T.fern },
         puddles = 4, puddle = "mud", fireflies = 5,
         monsters = { slime = "ooze", spider = "rat", bat = "wisp" } },
+    desert = { ground = { T.sand, T.sandDots, T.sandWaves }, tint = { 1, 1, 1 },
+        props = { "cactus", "cactus", "cactus", "barrel" }, plants = { T.dryBush, T.dryBush, T.skull },
+        puddles = 0, fireflies = 0, weather = "sand",
+        monsters = { slime = "sandy", spider = "scorpion", bat = "firebat" } },
 }
-local BIOME_LIST = { "forest", "swamp" }
+local BIOME_LIST = { "forest", "swamp", "desert" }
 local PATCHES = {
     mud = { tiles = { T.dirt + 13 }, tint = { 0.4, 0.34, 0.27 }, speed = 0.55 },      -- you walk slowly
 }
@@ -104,7 +109,10 @@ function Island.new()
 end
 
 function Island:addHex(q, r, biomeName)
-    biomeName = biomeName or util.choose(BIOME_LIST)
+    if not biomeName then       -- never the same one twice in a row, so you see them all
+        repeat biomeName = util.choose(BIOME_LIST) until biomeName ~= self.lastBiome
+    end
+    self.lastBiome = biomeName
     local biome = Island.biomes[biomeName]
     local h = { q = q, r = r, biomeName = biomeName, biome = biome, state = "rising", t = 0, tiles = {} }
     local mx, my = hexMiddle(q, r)
@@ -291,6 +299,8 @@ function Island:tick(dt, game)
         elseif h.state == "falling" then self:crumble(h, i, game) end
     end
     self:riseMore(dt)
+    self:cactuses(game)
+    self:weather(dt, here.biome.weather)
     self:catchFalling(game)
     self.escape = here.cracking and (self:escapeFrom(here, p.x, p.y) or self:lastResort(here)) or nil
 end
@@ -384,6 +394,41 @@ function Island:dropThings(game)
         if c.state == "wiggle" or c.z > 3 then return false end     -- already opening: let it finish
         self:addFaller(c.state == "open" and T.chestOpen or T.chest, c.x, c.y)
     end)
+end
+
+-- CACTUS: hurts you when you touch it, and monsters that get knocked into it.
+function Island:cactuses(game)
+    local function touching(e, c)
+        return math.abs(e.x - (c.cx * 16 + 8)) < 9 + e.hw and math.abs(e.y - (c.cy * 16 + 8)) < 9 + e.hh
+    end
+    for _, c in ipairs(self.props) do
+        if c.kind == "cactus" then
+            for _, p in ipairs(game.players) do
+                if touching(p, c) then
+                    local before = p.hp
+                    p:hurt(c.x, c.cy * 16 + 8, game)
+                    if p.hp < before then c.squash.v = c.squash.v + 12 end
+                end
+            end
+            for _, e in ipairs(game.enemies) do
+                local flying = math.abs(e.kx) + math.abs(e.ky) > 50         -- it was just knocked away
+                if flying and not e.isBoss and e:canBeHit() and (e.cactusAt or 0) <= self.time and touching(e, c) then
+                    e.cactusAt = self.time + 0.4
+                    c.squash.v = c.squash.v + 12
+                    e:hurt(1 + math.floor(game.endless.t / 120), 0, 0, game, true)      -- keeps up with their health
+                end
+            end
+        end
+    end
+end
+
+function Island:weather(dt, kind)
+    self.noLeaves = kind ~= nil
+    local v = self.view
+    if kind == "sand" and love.math.random() < dt * 16 then
+        fx.particle({ x = v.x + util.rand(-40, 280), y = v.y + util.rand(0, 190), z = util.rand(2, 14), vx = util.rand(90, 150),
+            life = 1.1, size = 1, drag = 0.1, color = { 1, 0.88, 0.62 } })
+    end
 end
 
 -- If the ground next to someone disappears, their toes may hang over the

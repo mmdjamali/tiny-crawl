@@ -21,6 +21,13 @@ Enemy.types = {
     ooze   = { brain = "slime", tile = T.slime, tint = { 1, 0.72, 0.35 }, hp = 3, hw = 5, hh = 3, splits = true,
         colors = { { 0.4, 0.6, 0.2 }, { 0.25, 0.4, 0.15 } }, gold = 1 },
     rat    = { brain = "spider", tile = 123, hp = 2, hw = 5, hh = 3, colors = { { 0.6, 0.4, 0.3 }, { 0.35, 0.2, 0.15 } }, gold = 2 },
+    -- DESERT: everything is faster. speed multiplies how quickly it moves
+    sandy    = { brain = "slime", tile = T.sandSlime, hp = 3, hw = 5, hh = 3, speed = 1.3,
+        colors = { { 0.95, 0.7, 0.35 }, { 0.7, 0.45, 0.2 } }, gold = 1 },
+    scorpion = { brain = "spider", tile = T.scorpion, hp = 2, hw = 5, hh = 3, speed = 1.35,
+        colors = { { 0.95, 0.7, 0.25 }, { 0.5, 0.3, 0.1 } }, gold = 2 },
+    firebat  = { brain = "bat", tile = T.redBat, hp = 1, hw = 4, hh = 3, speed = 1.25,
+        colors = { { 0.85, 0.3, 0.25 }, { 0.5, 0.15, 0.15 } }, gold = 1, flying = true },
     wisp   = { brain = "ghost", tile = T.ghost, tint = { 0.5, 1, 0.6 }, hp = 2, hw = 5, hh = 3,
         colors = { { 0.6, 1, 0.6 }, { 0.3, 0.7, 0.4 } }, gold = 2, flying = true },
 }
@@ -43,7 +50,7 @@ function Enemy.new(kind, x, y, depth)
     self.hw, self.hh = def.hw, def.hh
     self.hp = math.floor(def.hp * (1 + 0.15 * (depth - 1)) + 0.02 * depth * depth)
     self.maxHp = self.hp
-    self.speedMul = math.min(1.4, 1 + 0.02 * (depth - 1))
+    self.speedMul = math.min(1.4, 1 + 0.02 * (depth - 1)) * (def.speed or 1)
     self.flash = 0
     self.squash = util.spring(0, 380, 12)
     self.spawnT = 0                 -- spawn animation timer
