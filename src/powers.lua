@@ -118,6 +118,9 @@ local function boom(n)
     return { chance = math.min(1, 0.15 + 0.15 * n), radius = math.min(110, 32 + 4 * n), damage = 1.5 + 0.5 * n }
 end
 
+-- WIND BELL: how far it blows
+local function gust(n) return math.min(90, 34 + 4 * n) end
+
 -- COIN MAGNET: extra pixels (a tile is 16)
 function powers.magnet(n) return 28 * n end
 
@@ -187,6 +190,23 @@ powers.list = {
         now = function(n) return "+" .. powers.magnet(n) / 16 .. " tiles of reach" end,
         icon = { "SS.....SS", "SS.....SS", "RR.....RR", "RR.....RR", "RR.....RR", "RRR...RRR", ".RRRRRRR.", "..RRRRR..", "........." },
         -- no hook: items.lua asks for powers.magnet(n)
+    },
+    {
+        id = "bell", name = "WIND BELL", rarity = "common", desc = "your dash blows monsters away",
+        now = function(n) return show(0.5 * n) .. " damage and a push, " .. gust(n) .. " pixels around" end,
+        icon = { "....Y....", "...YYY...", "..YWYYY..", "..YWYYY..", "..YWYYY..", ".YYYYYYY.", "YYYYYYYYY", "....O....", "........." },
+        onDash = function(game, n, p)
+            local r = gust(n)
+            fx.ring(p.x, p.y, r, 0.3, COLORS.W)
+            fx.ring(p.x, p.y, r * 0.6, 0.2, COLORS.C)
+            for _, e in ipairs(powers.nearby(game, p.x, p.y, r)) do
+                powers.damage(e, 0.5 * n, p.x, p.y, game)
+                if not e.heavy then                          -- bosses don't move
+                    local dx, dy = util.norm(e.x - p.x, e.y - p.y)
+                    e.kx, e.ky = dx * 260, dy * 260
+                end
+            end
+        end,
     },
     {
         id = "split", name = "SPLIT ARROW", rarity = "rare", desc = "shoot 2 extra arrows",
