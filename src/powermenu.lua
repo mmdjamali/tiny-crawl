@@ -8,8 +8,8 @@ local roulette = require("src.roulette")
 
 local menu = { sel = 1 }
 
-local COLS, STEP = 6, 34        -- icons per row, pixels between them
-local LEFT, TOP, HALF = 75, 44, 12
+local COLS, STEP = 9, 30        -- icons per row, pixels between them
+local LEFT, TOP, HALF = 40, 46, 12
 
 -- Center of slot number i.
 local function slotPos(i)

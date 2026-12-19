@@ -482,12 +482,13 @@ function powers.lights(S, out)
     for _, w in ipairs(S.waves) do table.insert(out, { x = w.x, y = w.y, r = 24, color = { 1, 0.9, 0.5 }, power = 0.6 }) end
 end
 
--- The powers you own, in a column down the left edge.
+-- The powers you own, in columns down the left edge.
 function powers.drawHud(S, top)
     love.graphics.setFont(assets.font)
     for i, id in ipairs(S.order) do
         local d = powers.byId[id]
-        local x, y = 3, top + (i - 1) * 12
+        local rows = math.floor((176 - top) / 12)                -- then the next column starts
+        local x, y = 3 + math.floor((i - 1) / rows) * 38, top + (i - 1) % rows * 12
         love.graphics.setColor(0.06, 0.05, 0.09, 0.8)
         love.graphics.rectangle("fill", x, y, 11, 11)
         powers.drawIcon(d, x + 1, y + 1, 1)
