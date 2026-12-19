@@ -42,6 +42,7 @@ function game.newRun()
     game.depth = 1
     game.gold = 0
     game.powers = powers.new()
+    game.streak = { n = 0, t = 0, best = 0, pop = util.spring(0, 420, 13), heat = 0, blue = 0, flare = 0 }
     game.chestCost = 12
     game.chestQueue, game.roulette = {}, nil
     game.deathPlayed = false
@@ -90,6 +91,39 @@ end
 ------------------------------------------------------------------------
 function game.has(id) return game.powers.n[id] or 0 end
 function game.power(hook, ...) powers.call(game, hook, ...) end
+
+-- KILL STREAK: every kill adds one. Go too long without a kill and it's
+-- gone. The clock only runs while there's something left to fight.
+game.STREAK_TIME = 4
+game.ON_FIRE = 10            -- the streak burns from here on: +1 coin per kill
+function game.keepStreak() game.streak.t = game.STREAK_TIME end
+function game.addKill(x, y)
+    local s = game.streak
+    s.n, s.t = s.n + 1, game.STREAK_TIME
+    s.best = math.max(s.best, s.n)
+    s.pop.v = s.pop.v + 25
+    if s.n >= game.ON_FIRE then game.dropCoin(x, y) end
+    if s.n == game.ON_FIRE or s.n == 25 or s.n == 50 or s.n % 100 == 0 then
+        assets.play("bowpower", 0.5, 0, 0.8)
+        fx.shake(0.3)
+        s.pop.v = s.pop.v + 50
+        s.flare = 1          -- the fire jumps up
+    end
+end
+function game.updateStreak(dt)
+    local s = game.streak
+    util.updateSpring(s.pop, dt)
+    -- the fire follows the streak smoothly: it grows with every kill, turns
+    -- blue around 50, and burns out when you lose it
+    local want = s.n >= game.ON_FIRE and util.clamp(0.4 + (s.n - game.ON_FIRE) / 40 * 0.6, 0, 1) or 0
+    s.heat = util.damp(s.heat, want, 4, dt)
+    s.blue = util.damp(s.blue, s.n >= 50 and 1 or 0, 3, dt)
+    s.flare = math.max(0, s.flare - dt * 2)
+    if s.n == 0 or not game.spawned or #game.enemies == 0 then return end
+    s.t = s.t - dt
+    if s.t <= 0 then s.n = 0 end
+end
+
 function game.dropCoin(x, y) table.insert(game.pickups, items.pickup("coin", x, y)) end
 
 -- Each chest you buy makes the next one cost half as much again.
@@ -195,9 +229,13 @@ function game.onBossLanded(boss)
 end
 
 function game:onBossKilled(b)
+    game.addKill(b.x, b.y - 4)
     -- its minions vanish with it
     for _, e in ipairs(game.enemies) do
-        if e.minion and not e.dead and not e.dyingT then e:hurt(99, 0, -1, game) end
+        if e.minion and not e.dead and not e.dyingT then
+            e.quiet = true   -- no "990" over each of them
+            e:hurt(99, 0, -1, game)
+        end
     end
     local loot = 18 + love.math.random(0, 6)
     for _ = 1, loot do
@@ -236,6 +274,7 @@ end
 -- Called by enemies/props so drops happen in one place.
 function game:onEnemyKilled(e, x, y)
     game.power("onKill", e)
+    game.addKill(e.x, e.y - 2)
     for _ = 1, e.def.gold + love.math.random(0, 1) do
         table.insert(game.pickups, items.pickup("coin", e.x, e.y - 2))
     end
@@ -480,6 +519,7 @@ function game.update(dt)
     game.room:update(dt, game.players)
     for _, e in ipairs(game.enemies) do e:update(dt, game) end
     powers.update(dt, game)
+    game.updateStreak(dt)
     game.separateEnemies(dt)
     for _, it in ipairs(game.pickups) do it:update(dt, game) end
     for _, c in ipairs(game.chests) do c:update(dt, game) end
@@ -646,6 +686,7 @@ local function drawWorld()
         love.graphics.push()
         love.graphics.translate(game.OX + math.floor(fx.shakeX + 0.5), game.OY + math.floor(fx.shakeY + 0.5))
         for _, p in ipairs(game.players) do p.hud:drawHealth(p) end
+        fx.drawNumbers()
         love.graphics.pop()
     end
 end
@@ -837,6 +878,9 @@ function game.draw()
         love.graphics.rectangle("fill", 0, 0, game.W, game.H)
         centerText("YOU FELL", 60, assets.bigFont, { 1, 0.4, 0.4 })
         centerText("forest " .. game.depth .. "   gold " .. game.gold, 88, assets.font, { 0.9, 0.85, 0.7 })
+        if game.streak.best > 1 then
+            centerText("best streak " .. game.streak.best, 100, assets.font, { 1, 0.65, 0.3 })
+        end
         if math.floor(game.time * 2) % 2 == 0 then
             centerText("press " .. input.label("start") .. " to try again", 120, assets.font)
         end

@@ -66,7 +66,7 @@ function Boss.new(kind, x, y, loop)
     self.vx, self.vy, self.vz = 0, 0, 0
     self.kx, self.ky = 0, 0
     self.hw, self.hh = 9, 4
-    self.maxHp = math.floor(def.hp * (1 + 5 * (loop or 0)))
+    self.maxHp = math.floor(def.hp * (1 + 3 * (loop or 0)))   -- 4x health the second time, 7x the third
     self.hp = self.maxHp
     self.shownHp = self.hp                 -- the white "damage trail" on the health bar
     self.speedMul = 1 + 0.15 * (loop or 0)
@@ -498,6 +498,8 @@ end
 function Boss:hurt(damage, dirX, dirY, game, soft)
     if not self:canBeHit() then return end
     self.hp = self.hp - damage
+    fx.damage(self, self.x, self.y - 36 - self.z, damage)
+    game.keepStreak()   -- a boss takes a while: hitting it keeps your streak alive
     self.flash = 0.08
     self.kx, self.ky = dirX * 30, dirY * 30       -- bosses barely budge
     self.squash.v = self.squash.v + 5

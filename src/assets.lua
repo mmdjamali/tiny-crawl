@@ -91,6 +91,52 @@ function assets.load()
     assets.font = love.graphics.newFont(8, "mono")
     assets.bigFont = love.graphics.newFont(16, "mono")
 
+    assets.tinyFont = assets.makeTinyFont()
+
+    -- FIRE SHADER: runs once for every pixel of a rectangle and decides its
+    -- color. How it works:
+    --   1. take smooth random noise and scroll it upward
+    --   2. bend the coordinates with a few sine waves first ("domain
+    --      warping"), which makes the noise swirl like something melting
+    --   3. subtract more the higher and the further from the middle we are,
+    --      which cuts out a flame shape
+    --   4. snap the result to a few flat colors instead of a smooth blend
+    assets.fireShader = love.graphics.newShader([[
+        extern number time;
+        extern number heat;     // 0 = out, 1 = huge
+        extern vec3 outer;
+        extern vec3 middle;
+        extern vec3 core;
+
+        number hash(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 437.58); }
+        number noise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                       mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen) {
+            number x = (uv.x - 0.5) * 2.0;      // -1 left .. 1 right
+            number y = 1.0 - uv.y;              //  0 bottom .. 1 top
+            vec2 p = vec2(x * 1.5, y * 1.7 - time * 1.1);
+            p += 0.32 * vec2(sin(p.y * 2.6 + time * 1.3), cos(p.x * 2.9 - time));
+            p += 0.16 * vec2(sin(p.y * 5.3 - time * 1.9), cos(p.x * 5.9 + time * 1.5));
+            number n = noise(p * 2.0) * 0.65 + noise(p * 4.1 + 3.7) * 0.35;
+
+            number tall = 0.3 + 0.75 * heat;
+            number side = x * x * (0.75 + y * 1.5);
+            number foot = smoothstep(0.0, 0.12, y + 0.06 - x * x * 0.12);   // rounds off the bottom
+            number f = (1.0 - y / tall - side + (n - 0.5) * 1.7) * foot;
+            if (heat < 0.02 || f < 0.12) return vec4(0.0);
+            vec3 c = outer;
+            if (f > 0.42) c = middle;
+            if (f > 0.82) c = core;
+            return vec4(c, 1.0) * color;
+        }
+    ]])
+    assets.pixel = love.graphics.newImage(love.image.newImageData(1, 1))
+
     -- Shader that turns a sprite white. Used for the "hit flash".
     assets.flashShader = love.graphics.newShader([[
         extern number amount;
@@ -112,6 +158,29 @@ function assets.load()
     end)
     assets.glow = love.graphics.newImage(glow)
     assets.glow:setFilter("linear", "linear")
+end
+
+-- A 3x5 pixel font for damage numbers. LÖVE can turn a picture into a font:
+-- glyphs side by side, with a column of one special color between them.
+function assets.makeTinyFont()
+    local glyphs = "0123456789+"
+    local rows = {
+        "### .#. ### ### #.# ### ### ### ### ### ...",
+        "#.# ##. ..# ..# #.# #.. #.. ..# #.# #.# .#.",
+        "#.# .#. ### .## ### ### ### .#. ### ### ###",
+        "#.# .#. #.. ..# ..# ..# #.# .#. #.# ..# .#.",
+        "### ### ### ### ..# ### ### .#. ### ### ...",
+    }
+    local w = #rows[1] + 2
+    local data = love.image.newImageData(w, 5)
+    for y = 0, 4 do
+        for x = 0, w - 1 do
+            local c = rows[y + 1]:sub(x, x)
+            if x % 4 == 0 then data:setPixel(x, y, 1, 0, 1, 1)          -- separator
+            elseif c == "#" then data:setPixel(x, y, 1, 1, 1, 1) end
+        end
+    end
+    return love.graphics.newImageFont(data, glyphs, 1)   -- 1 = gap between letters
 end
 
 -- SYNTHESIZED SOUND: a soft bowstring "thwip", built sample by sample.

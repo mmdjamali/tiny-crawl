@@ -25,6 +25,7 @@ local fx = require("src.fx")
 local arrows = require("src.arrows")
 
 local powers = {}
+local show = util.showDamage   -- damage in texts is 10 times bigger, like the numbers on screen
 
 -- weight: how often it shows up. Bigger = more common.
 powers.rarities = {
@@ -85,7 +86,7 @@ local WAVE_SPEED = 190
 local function moon(n)
     return {
         damage = 0.5 * n,
-        reach = 30 + 20 * (n - 1),                 -- pixels it flies (a tile is 16)
+        reach = 50 + 20 * (n - 1),                 -- pixels it flies (a tile is 16)
         size = math.min(40, 7 + n),
         waves = 1 + 2 * math.min(8, math.floor(n / 5)),   -- 2 more waves every 5 levels
     }
@@ -111,7 +112,7 @@ local function vampire(n) return math.max(4, 12 - 2 * n), math.max(1, n - 3) end
 powers.list = {
     {
         id = "blade", name = "SHARP BLADE", rarity = "common", desc = "sword hits 50% harder",
-        now = function(n) return "sword does " .. 1 + 0.5 * n .. " damage" end,
+        now = function(n) return "sword does " .. show(1 + 0.5 * n) .. " damage" end,
         icon = { ".......SW", "......SWS", ".....SWS.", "....SWS..", "B..SWS...", ".BSWS....", "..BS.....", ".B.B.....", "B........" },
         -- no hook: player.lua asks game.has("blade") when the sword hits
     },
@@ -122,7 +123,7 @@ powers.list = {
     },
     {
         id = "thorns", name = "THORN COAT", rarity = "common", desc = "getting hurt stabs everyone near",
-        now = function(n) return 1 + n .. " damage to everyone near" end,
+        now = function(n) return show(1 + n) .. " damage to everyone near" end,
         icon = { "....G....", ".G..G..G.", "..GGFGG..", "..GFFFG..", "GGFFRFFGG", "..GFFFG..", "..GGFGG..", ".G..G..G.", "....G...." },
         onHurt = function(game, n, p)
             fx.ring(p.x, p.y, 44, 0.35, COLORS.G)
@@ -172,7 +173,7 @@ powers.list = {
     },
     {
         id = "firedash", name = "FIRE DASH", rarity = "rare", desc = "your dash leaves burning ground",
-        now = function(n) return 0.5 * n .. " damage per burn, lasts " .. math.min(6, 1.2 + 0.4 * n) .. "s" end,
+        now = function(n) return show(0.5 * n) .. " damage per burn, lasts " .. math.min(6, 1.2 + 0.4 * n) .. "s" end,
         icon = { "....R....", "...RR....", "...ROR...", "..ROOR.R.", ".RROOORR.", ".ROOYOOR.", ".ROYYYOR.", "..OYWYO..", "...OOO..." },
         update = function(game, n, dt)
             local S = game.powers
@@ -189,7 +190,7 @@ powers.list = {
     },
     {
         id = "mushroom", name = "BOOM SHROOM", rarity = "rare", desc = "enemies may explode when they die",
-        now = function(n) local b = boom(n) return math.floor(b.chance * 100 + 0.5) .. "% chance, " .. b.damage .. " damage" end,
+        now = function(n) local b = boom(n) return math.floor(b.chance * 100 + 0.5) .. "% chance, " .. show(b.damage) .. " damage" end,
         icon = { ".........", "..RRRRR..", ".RWWRRRR.", "RRWWRRWRR", "RRRRRRRRR", "RRRWRRRRR", "...SWW...", "...SWW...", "...SWW..." },
         onKill = function(game, n, e)
             local b = boom(n)
@@ -198,7 +199,7 @@ powers.list = {
     },
     {
         id = "bees", name = "ANGRY BEES", rarity = "rare", desc = "a bee fights for you",
-        now = function(n) return beeCount(n) .. (n == 1 and " bee, " or " bees, ") .. ("%.2g"):format(beeDamage(n)) .. " damage each" end,
+        now = function(n) return beeCount(n) .. (n == 1 and " bee, " or " bees, ") .. show(beeDamage(n)) .. " damage each" end,
         icon = { "..WW.WW..", ".WSSWSSW.", ".WSSWSSW.", "..WWWWW..", ".KYKYKYY.", "KKYKYKYKY", ".KYKYKYY.", "..YKYKY..", "........." },
         update = function(game, n, dt)
             local S = game.powers
@@ -227,7 +228,7 @@ powers.list = {
     },
     {
         id = "storm", name = "STORM HIT", rarity = "epic", desc = "every 5th hit calls lightning",
-        now = function(n) return "hits " .. n + 1 .. " enemies for " .. 1.5 + 0.5 * n .. " damage" end,
+        now = function(n) return "hits " .. n + 1 .. " enemies for " .. show(1.5 + 0.5 * n) .. " damage" end,
         icon = { ".....YY..", "....YY...", "...YYY...", "..YYY....", ".YYYWYY..", "...WYY...", "..YYY....", "..YY.....", ".Y......." },
         onHit = function(game, n, e)
             local S = game.powers
@@ -270,7 +271,7 @@ powers.list = {
     },
     {
         id = "moon", name = "MOON BLADE", rarity = "legendary", desc = "your sword throws waves of light",
-        now = function(n) local m = moon(n) return m.damage .. " damage, reach " .. m.reach .. (m.waves > 1 and ", " .. m.waves .. " waves" or "") end,
+        now = function(n) local m = moon(n) return show(m.damage) .. " damage, reach " .. m.reach .. (m.waves > 1 and ", " .. m.waves .. " waves" or "") end,
         icon = { "...YYY...", ".YYY.....", ".YYW.....", "YYW......", "YYW......", "YYW......", ".YYW...Y.", ".YYYYYY..", "...YYY..." },
         onSwing = function(game, n, p)
             local cx, cy = p:center()

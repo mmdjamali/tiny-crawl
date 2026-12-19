@@ -167,6 +167,7 @@ end
 -- soft = damage from a power: less push, no screen freeze, no interrupting.
 function Enemy:hurt(damage, dirX, dirY, game, soft)
     self.hp = self.hp - damage
+    if not self.quiet then fx.damage(self, self.x, self.y - 18 - self.z, damage) end
     self.flash = 0.1
     local push = soft and 60 or 190
     self.kx, self.ky = dirX * push, dirY * push

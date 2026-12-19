@@ -178,7 +178,71 @@ function Hud:draw(game, w, h, p, oy)
     love.graphics.print(f, math.floor(w / 2 - fw / 2), 3)
     love.graphics.setColor(1, 1, 1)
 
+    self:drawStreak(game, w)
     self:drawBossBar(game, w, h)
+end
+
+local FIRE = {
+    { { 0.75, 0.13, 0.16 }, { 1, 0.45, 0.12 }, { 1, 0.86, 0.35 } },      -- outer, middle, core
+    { { 0.16, 0.2, 0.78 }, { 0.2, 0.6, 1 }, { 0.75, 0.97, 1 } },         -- the same for blue fire
+}
+
+-- Swirling fire (see fireShader in assets.lua), its bottom middle at (cx, y).
+local function drawFire(cx, y, w, h, heat, blue, time)
+    local shader = assets.fireShader
+    local function mixed(i)
+        local a, b = FIRE[1][i], FIRE[2][i]
+        return { util.lerp(a[1], b[1], blue), util.lerp(a[2], b[2], blue), util.lerp(a[3], b[3], blue) }
+    end
+    shader:send("time", time % 200)
+    shader:send("heat", heat)
+    shader:send("outer", mixed(1))
+    shader:send("middle", mixed(2))
+    shader:send("core", mixed(3))
+    love.graphics.setShader(shader)
+    love.graphics.setColor(1, 1, 1)
+    love.graphics.draw(assets.pixel, cx - math.floor(w / 2), y - h, 0, w, h)
+    love.graphics.setShader()
+end
+
+-- The kill streak, top right. From 10 kills it burns, hotter with every
+-- kill, and at 50 it turns blue.
+function Hud:drawStreak(game, w)
+    local s = game.streak
+    local cx = w - 32          -- everything is centered on this column
+    -- the phone's pause button is in this corner, so move down there
+    local top = require("src.input").device == "touch" and 46 or 24
+    if s.heat > 0.03 then
+        drawFire(cx, top + 19, 60, 46, math.min(1.15, s.heat + s.flare * 0.3), s.blue, game.time)
+    end
+    if s.n < 2 then return end
+    local level = (s.n >= 50 and 3) or (s.n >= 25 and 2) or (s.n >= game.ON_FIRE and 1) or 0
+    local font = assets.bigFont
+    local str = tostring(s.n)
+    local y = top - math.floor(math.abs(s.pop.x) * 2 + 0.5)
+    local x = cx - math.floor(font:getWidth(str) / 2)
+    if level >= 2 then x = x + math.floor(math.sin(game.time * 40) * (level - 1) * 0.6 + 0.5) end
+
+    love.graphics.setFont(font)
+    love.graphics.setColor(0.08, 0.03, 0.06)
+    for _, o in ipairs({ { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { 1, 1 } }) do love.graphics.print(str, x + o[1], y + o[2]) end
+    love.graphics.setColor(1, 1, 1)
+    love.graphics.print(str, x, y)
+
+    local label = ({ [0] = "STREAK", "ON FIRE!", "BLAZING!", "INFERNO!" })[level]
+    local lx = cx - math.floor(assets.font:getWidth(label) / 2)
+    love.graphics.setFont(assets.font)
+    love.graphics.setColor(0.08, 0.03, 0.06)
+    love.graphics.print(label, lx + 1, y + 20)
+    love.graphics.setColor(level == 3 and { 0.6, 0.85, 1 } or level > 0 and { 1, 0.75, 0.3 } or { 0.85, 0.82, 0.9 })
+    love.graphics.print(label, lx, y + 19)
+    -- time left before the streak is lost
+    local left = util.clamp(s.t / game.STREAK_TIME, 0, 1)
+    love.graphics.setColor(0.08, 0.03, 0.06, 0.85)
+    love.graphics.rectangle("fill", cx - 15, y + 30, 30, 4)
+    love.graphics.setColor(left < 0.35 and { 1, 0.3, 0.25 } or { 1, 0.85, 0.4 })
+    love.graphics.rectangle("fill", cx - 14, y + 31, math.floor(28 * left + 0.5), 2)
+    love.graphics.setColor(1, 1, 1)
 end
 
 -- Boss health bar along the bottom. The red part drops at once; a

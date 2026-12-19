@@ -27,6 +27,13 @@ another one you can buy with gold. Each one you buy makes the next cost more. Po
 common, rare, epic or legendary, and they level up with no limit. Boss chests are never common. Press attack
 to skip the spin.
 
+**Numbers:** hits show their damage (10 times the number in the code), and coins picked up
+quickly add up.
+
+**Kill streak:** every kill adds one, and you lose it after 4 seconds without a kill while
+enemies are around. Hitting a boss keeps it alive. From 10 kills you're ON FIRE and every
+kill drops an extra coin; the fire grows at 25 and turns blue at 50.
+
 **Close call:** if the last enemy goes down at the same time as you, you get back up with
 1 health.
 

@@ -62,7 +62,9 @@ function Pickup:update(dt, game)
             self.dead = true
             game.gold = game.gold + 1
             game.hud:onGold()
-            assets.play("coins", 0.25, 0.25)
+            -- coins picked up quickly add up, and each one sounds a bit higher
+            local n = fx.number(p, p.x, p.y - 26, 1, { kind = "coin", window = 0.7, stay = true })
+            assets.play("coins", 0.25, 0.03, 0.9 + 0.05 * math.min(n.amount, 16))
             fx.burst(self.x, self.y, { count = 3, speed = 20, up = 30, life = 0.3, colors = { { 1, 0.9, 0.3 } }, size = 1 })
         elseif self.kind == "potion" and p:heal(1) then
             self.dead = true
