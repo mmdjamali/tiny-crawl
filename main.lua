@@ -116,6 +116,11 @@ function love.mousemoved(_, _, dx, dy, istouch)
     input.mousemoved(dx, dy)
 end
 
+-- Pause when you switch to another app on a phone.
+function love.focus(focused)
+    if not focused and input.isMobile then game.pause() end
+end
+
 -- Pause automatically if the controller is unplugged mid-game
 -- (player 2's controller instead makes player 2 leave).
 function love.joystickremoved(js)

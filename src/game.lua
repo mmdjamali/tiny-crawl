@@ -603,6 +603,8 @@ function game.update(dt)
     end
 end
 
+function game.pause() if game.state == "play" then setPaused(true) end end
+
 function game.onControllerLost(js)
     if js and js == input.p2pad then return game.removePlayer2() end
     if game.state == "play" then setPaused(true) end
