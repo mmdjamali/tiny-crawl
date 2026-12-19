@@ -4,6 +4,7 @@ local util = require("src.util")
 local fx = require("src.fx")
 local input = require("src.input")
 local arrows = require("src.arrows")
+local powers = require("src.powers")
 
 local T = assets.T
 local items = {}
@@ -53,6 +54,7 @@ function Pickup:update(dt, game)
     local p = game.target(self.x, self.y)   -- coins fly to whoever is closest
     local d = util.dist(self.x, self.y, p.x, p.y)
     local reach = self.kind == "coin" and COIN_PULL or (p.hp < p.maxHp and POTION_PULL or 0)
+    if reach > 0 then reach = reach + powers.magnet(game.has("magnet")) end
     if self.age > 0.4 and d < reach and not p.dead then
         -- MAGNET: they speed up as they get closer
         local nx, ny = util.norm(p.x - self.x, p.y - self.y)

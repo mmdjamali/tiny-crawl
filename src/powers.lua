@@ -118,6 +118,9 @@ local function boom(n)
     return { chance = math.min(1, 0.15 + 0.15 * n), radius = math.min(110, 32 + 4 * n), damage = 1.5 + 0.5 * n }
 end
 
+-- COIN MAGNET: extra pixels (a tile is 16)
+function powers.magnet(n) return 28 * n end
+
 -- kills needed, and how much you heal
 local function vampire(n) return math.max(4, 12 - 2 * n), math.max(1, n - 3) end
 
@@ -178,6 +181,12 @@ powers.list = {
                 fx.text(game.player.x, game.player.y - 22, "+" .. 4 * n .. " GOLD", COLORS.Y)
             end
         end,
+    },
+    {
+        id = "magnet", name = "COIN MAGNET", rarity = "common", desc = "coins and potions fly to you from further",
+        now = function(n) return "+" .. powers.magnet(n) / 16 .. " tiles of reach" end,
+        icon = { "SS.....SS", "SS.....SS", "RR.....RR", "RR.....RR", "RR.....RR", "RRR...RRR", ".RRRRRRR.", "..RRRRR..", "........." },
+        -- no hook: items.lua asks for powers.magnet(n)
     },
     {
         id = "split", name = "SPLIT ARROW", rarity = "rare", desc = "shoot 2 extra arrows",
