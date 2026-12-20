@@ -18,8 +18,8 @@ local Island = setmetatable({}, { __index = Room })
 Island.__index = Island
 
 -- TUNING
-local LIFE = 60            -- seconds a hexagon lasts after you step on it
-local WARN = 15            -- it cracks and shakes for this long before it falls
+local LIFE = 30            -- seconds a hexagon lasts after you step on it
+local WARN = 10            -- it cracks and shakes for this long before it falls
 local FALL_TIME = 1.6      -- how long the falling itself takes
 local FALL_DAMAGE = 2
 local SIZE = 9             -- from the middle to a corner, in tiles
