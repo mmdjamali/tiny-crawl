@@ -23,8 +23,8 @@ local WARN = 15            -- it cracks and shakes for this long before it falls
 local FALL_TIME = 1.6      -- how long the falling itself takes
 local FALL_DAMAGE = 2
 local SIZE = 9             -- from the middle to a corner, in tiles
-local MAX_HEXES = 10
-local CHEST_CHANCE = 0.65  -- how often a new hexagon has a gold chest
+local MAX_HEXES = 4        -- one more may rise if you have nowhere safe to go
+local CHEST_CHANCE = 0.65  -- how often a new hexagon has a chest
 
 -- BIOMES
 --   ground    tiles: the usual one, then two rarer ones
@@ -116,7 +116,7 @@ function Island.new()
     self.newChests = {}
     self.riseT, self.fell = 0, 0
     self:finishRise(self:addHex(0, 0, "forest"), true)
-    for _, d in ipairs(SIDES) do self:finishRise(self:addHex(d[1], d[2])) end
+    for i = 1, #SIDES, 2 do self:finishRise(self:addHex(SIDES[i][1], SIDES[i][2])) end     -- every other side
     return self
 end
 
@@ -495,9 +495,9 @@ end
 -- New hexagons rise next to the one you're on.
 function Island:riseMore(dt)
     self.riseT = self.riseT - dt
-    if self.riseT > 0 or #self.hexes >= MAX_HEXES then return end
-    self.riseT = 1.2
     local here = self.here
+    if self.riseT > 0 or (#self.hexes >= MAX_HEXES and self:escapeFrom(here)) then return end
+    self.riseT = 1.2
     local fresh, any = {}, {}
     for _, d in ipairs(SIDES) do
         local q, r = here.q + d[1], here.r + d[2]
