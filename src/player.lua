@@ -19,7 +19,8 @@ local ACCEL = 900
 local FRICTION = 1100
 local DASH_SPEED = 250
 local DASH_TIME = 0.13
-local DASH_COOLDOWN = 0.4
+local DASH_COOLDOWN = 0.6     -- keep it above DASH_TIME + DASH_SAFE, or you could dash forever unhurt
+local DASH_SAFE = 0.25       -- still unhurt for this long after a dash, so a bad landing can be fixed
 local SWING_TIME = 0.2       -- full sword animation
 local SWING_COOLDOWN = 0.26
 local SWING_REACH = 17
@@ -124,6 +125,7 @@ function Player:update(dt, game)
         end
         if self.dashT <= 0 then
             self.vx, self.vy = self.vx * 0.35, self.vy * 0.35
+            self.invuln = math.max(self.invuln, DASH_SAFE)
             self.squash.v = self.squash.v + 5   -- squash on stop
         end
     else
