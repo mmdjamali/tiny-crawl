@@ -19,6 +19,17 @@ function fx.reset()
 end
 fx.reset()
 
+-- PALE GROUND: white effects can't be seen on snow, so there they turn dark
+-- blue, and other bright colors get darker. fx.room is set by game.lua.
+fx.INK = { 0.14, 0.24, 0.58 }
+function fx.pale(x, y) return fx.room ~= nil and fx.room.paleAt ~= nil and fx.room:paleAt(x, y) end
+function fx.tone(x, y, c)
+    if not fx.pale(x, y) then return c end
+    if math.min(c[1], c[2], c[3]) > 0.55 then return fx.INK end
+    if c[1] * 0.3 + c[2] * 0.6 + c[3] * 0.1 < 0.55 then return c end      -- dark enough already
+    return { c[1] * 0.7, c[2] * 0.7, c[3] * 0.7 }
+end
+
 -- Screen shake uses "trauma": it stacks, then fades. The actual offset is
 -- trauma squared, so small hits shake gently and big ones shake hard.
 function fx.shake(amount) fx.trauma = math.min(1, fx.trauma + amount) end
@@ -53,7 +64,7 @@ function fx.burst(x, y, opts)
             gravity = opts.gravity or 300,
             life = util.rand(0.6, 1) * (opts.life or 0.7),
             size = opts.size or love.math.random(1, 2),
-            color = util.choose(opts.colors or { { 1, 1, 1 } }),
+            color = fx.tone(x, y, util.choose(opts.colors or { { 1, 1, 1 } })),
             drag = opts.drag or 2,
             stain = opts.stain,
         })
@@ -71,14 +82,14 @@ function fx.dust(x, y, count, spread)
             vx = math.cos(a) * s, vy = math.sin(a) * s * 0.5,
             vz = util.rand(4, 12), z = 1,
             life = util.rand(0.25, 0.5), size = love.math.random(2, 3),
-            color = { g, g * 0.9, g * 0.8 }, drag = 5, shrink = true,
+            color = fx.pale(x, y) and { g * 0.5, g * 0.58, g * 0.85 } or { g, g * 0.9, g * 0.8 }, drag = 5, shrink = true,
         })
     end
 end
 
 function fx.ring(x, y, radius, life, color)
     table.insert(fx.rings, { x = x, y = y, r = radius, life = life or 0.25, maxLife = life or 0.25,
-        color = color or { 1, 1, 1 } })
+        color = fx.tone(x, y, color or { 1, 1, 1 }) })
 end
 
 function fx.ghost(tile, x, y, sx, sy, r)

@@ -415,7 +415,8 @@ function Player:draw()
     -- aim indicator: three dots that show where the next swing goes
     if self.freeAim and not swinging and not self.charge then
         local cx, cy = self:center()
-        love.graphics.setColor(1, 1, 1, 0.5)
+        local c = fx.tone(self.x, self.y, { 1, 1, 1 })
+        love.graphics.setColor(c[1], c[2], c[3], 0.5)
         for i = 0, 2 do
             local d = 11 + i * 3
             love.graphics.rectangle("fill", math.floor(cx + self.aimX * d), math.floor(cy + self.aimY * d), 1, 1)
@@ -441,7 +442,8 @@ function Player:drawSword()
             table.insert(verts, { cx + math.cos(a) * inner, cy + math.sin(a) * inner })
             table.insert(verts, { cx + math.cos(a) * (SWING_REACH + 2), cy + math.sin(a) * (SWING_REACH + 2) })
         end
-        love.graphics.setColor(1, 1, 1, alpha)
+        local c = fx.tone(self.x, self.y, { 1, 1, 1 })
+        love.graphics.setColor(c[1], c[2], c[3], alpha)
         for i = 1, #verts - 2, 2 do
             local a, b, c, d = verts[i], verts[i + 1], verts[i + 2], verts[i + 3]
             love.graphics.polygon("fill", a[1], a[2], b[1], b[2], d[1], d[2], c[1], c[2])

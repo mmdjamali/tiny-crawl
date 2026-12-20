@@ -35,6 +35,7 @@ local CHEST_CHANCE = 0.65  -- how often a new hexagon has a chest
 --   puddle    round patches on the ground: how many, and what kind (see PATCHES)
 --   monsters  who lives here instead of the normal ones (see Enemy.types)
 --   weather   "snow" or "sand"
+--   pale      bright ground: white effects turn dark here (see fx.tone)
 -- To make your own biome, copy a block, change it, and add it to BIOME_LIST.
 Island.biomes = {
     forest = { ground = { T.grass, T.grassTufts, T.grassFlowers }, tint = { 1, 1, 1 },
@@ -49,12 +50,12 @@ Island.biomes = {
         puddles = 0, fireflies = 0, weather = "sand",
         monsters = { slime = "sandy", spider = "scorpion", bat = "firebat" } },
     -- the snowy forest: lots of trees, so fights are tight
-    snow = { ground = { T.snow, T.snowDots, T.snowDots }, tint = { 1, 1, 1 }, cliff = { 0.75, 1.5, 2.3 },
+    snow = { pale = true, ground = { T.snow, T.snowDots, T.snowDots }, tint = { 1, 1, 1 }, cliff = { 0.75, 1.5, 2.3 },
         props = { "pine", "pine", "pine", "pine", "pine", "pine", "log" }, count = { 15, 20 },
         plants = { T.snowFern }, puddles = 0, fireflies = 2, weather = "snow",
         monsters = { slime = "iceslime", spider = "snowspider" } },
     -- the frozen lake: open, but you slide
-    ice = { ground = { T.snow, T.snowDots, T.snowDots }, tint = { 1, 1, 1 }, cliff = { 0.75, 1.5, 2.3 },
+    ice = { pale = true, ground = { T.snow, T.snowDots, T.snowDots }, tint = { 1, 1, 1 }, cliff = { 0.75, 1.5, 2.3 },
         props = { "pine", "pine", "pine", "boulder", "log" }, plants = { T.snowFern },
         puddles = 4, puddle = "ice", fireflies = 0, weather = "snow",
         monsters = { slime = "iceslime", spider = "snowspider", bat = "spirit" } },
@@ -224,6 +225,11 @@ end
 function Island:gripAt(px, py)
     local c = self:cellAt(px, py)
     return c and c.patch and c.patch.grip or 1
+end
+
+function Island:paleAt(px, py)
+    local c = self:cellAt(px, py)
+    return c ~= nil and c.hex.biome.pale == true
 end
 
 -- The swamp has its own version of some monsters.

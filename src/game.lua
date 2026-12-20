@@ -171,6 +171,7 @@ function game.enterRoom()
     fx.reset()
     game.room = game.mode == "island" and Island.new() or Room.new(game.depth, { boss = not game.endless and game.isBossFloor(game.depth),
         endless = game.endless and { endless.W, endless.H } })
+    fx.room = game.room
     game.room.nextIsBoss = game.isBossFloor(game.depth + 1)
     game.boss = nil
     game.banner = nil

@@ -622,6 +622,11 @@ function powers.drawTop(S)
     love.graphics.setLineStyle("rough")
     for _, w in ipairs(S.waves) do
         local a = math.atan2(w.dy, w.dx)
+        if fx.pale(w.x, w.y) then        -- a dark edge, or you can't see it on snow
+            love.graphics.setColor(fx.INK[1], fx.INK[2], fx.INK[3], math.min(1, w.life * 12))
+            love.graphics.setLineWidth(5)
+            love.graphics.arc("line", "open", w.x - w.dx * 8, w.y - w.dy * 8, w.size - 1.5, a - 0.95, a + 0.95)
+        end
         for i, c in ipairs({ COLORS.Y, COLORS.W }) do
             love.graphics.setColor(c[1], c[2], c[3], math.min(1, w.life * 12))
             love.graphics.setLineWidth(4 - i)
@@ -629,6 +634,11 @@ function powers.drawTop(S)
         end
     end
     for _, b in ipairs(S.bolts) do
+        if fx.pale(b.x, b.y) then
+            love.graphics.setColor(fx.INK[1], fx.INK[2], fx.INK[3], math.min(1, b.life * 8))
+            love.graphics.setLineWidth(5)
+            love.graphics.line(b.points)
+        end
         for i, c in ipairs({ COLORS.C, COLORS.W }) do
             love.graphics.setColor(c[1], c[2], c[3], math.min(1, b.life * 8))
             love.graphics.setLineWidth(i == 1 and 3 or 1)
