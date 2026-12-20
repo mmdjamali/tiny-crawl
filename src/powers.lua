@@ -218,7 +218,7 @@ powers.list = {
         end,
     },
     {
-        id = "split", name = "SPLIT ARROW", rarity = "rare", desc = "shoot 2 extra arrows",
+        id = "split", name = "TRIPLE ARROW", rarity = "rare", desc = "shoot 2 extra arrows",
         now = function(n) return 2 * n .. " extra arrows" end,
         icon = { "W...W...W", "SW..W..WS", ".B..B..B.", ".B..B..B.", "..B.B.B..", "..B.B.B..", "...BBB...", "....B....", "...R.R..." },
         onShoot = function(game, n, p, power)
