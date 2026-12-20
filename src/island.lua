@@ -20,6 +20,7 @@ Island.__index = Island
 -- TUNING
 local LIFE = 30            -- seconds a hexagon lasts after you step on it
 local WARN = 10            -- it cracks and shakes for this long before it falls
+local WEAR = 15            -- the first cracks show this long before it falls
 local FALL_TIME = 1.6      -- how long the falling itself takes
 local FALL_DAMAGE = 2
 local SIZE = 9             -- from the middle to a corner, in tiles
@@ -329,6 +330,9 @@ function Island:countDown(h, dt, game)
         if not far then return end           -- nobody has been here: it waits for you
         h.life = WARN + util.rand(0, 6)      -- you went another way: it won't stay long
     end
+    -- The only clock you get to see: cracks spread and the ground gets darker
+    if not h.cracks then self:makeCracks(h) end
+    h.wear = util.approach(h.wear or 0, util.clamp(1 - h.life / WEAR, 0, 1), dt * 0.5)
     -- FAIRNESS: it never starts to crack while there's nowhere to go
     if not h.cracking and h.life - dt <= WARN + 5 and not far then
         if not self:escapeFrom(h) then return end
@@ -338,7 +342,6 @@ function Island:countDown(h, dt, game)
     h.life = h.life - dt
     if not h.cracking and h.life <= WARN then
         h.cracking = true
-        self:makeCracks(h)
         if h == self.here then
             game.endless.note, game.endless.noteT = "THE GROUND IS BREAKING!", 2.5
             fx.shake(0.5)
@@ -613,17 +616,17 @@ function Island:drawTiles()
                 end
             else
                 -- it blinks darker while it breaks, faster and faster
-                local c = 1
+                local c, wear = 1, h.wear or 0
                 if h.cracking then
                     local k = 1 - math.max(0, h.life) / WARN
                     c = 1 - (0.12 + 0.2 * k) * (0.5 + 0.5 * math.sin(self.time * (4 + k * 10)))
                 end
-                g.setColor(1, c, c)
+                local dim = 1 - 0.25 * wear
+                g.setColor(dim, c * dim, c * dim)
                 g.draw(h.grass, h.left + shakeOf(h), h.top)
                 g.draw(h.edge, h.left + shakeOf(h), h.top)
-                if h.cracks and h.state == "solid" then
-                    local k = 1 - math.max(0, h.life) / WARN
-                    h.cracks:setDrawRange(1, math.max(1, math.floor(h.crackCount * (0.15 + 0.85 * k))) * 3)
+                if h.cracks and wear > 0 and h.state == "solid" then
+                    h.cracks:setDrawRange(1, math.max(1, math.floor(h.crackCount * wear)) * 3)
                     g.setColor(1, 1, 1)
                     g.draw(h.cracks, h.left + shakeOf(h), h.top)
                 end

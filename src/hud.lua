@@ -185,14 +185,6 @@ function Hud:draw(game, w, h, p, oy)
         end
         line(E.kills .. " KILLS", 13, 0.65, 0.6, 0.72)
         local ny = 28
-        if E.island and game.room.here and game.room.here.life then
-            -- how long the ground under you will hold
-            local left = math.max(0, math.ceil(game.room.here.life))
-            local r, g, b = 0.75, 0.85, 0.7
-            if left <= 15 then r, g, b = 1, math.floor(game.time * 6) % 2 == 0 and 0.35 or 0.8, 0.3 end
-            line("GROUND " .. left, 23, r, g, b)
-            ny = 38
-        end
         if E.note then
             local nw = assets.font:getWidth(E.note)
             love.graphics.setColor(0.35, 0.05, 0.08, 0.85)
