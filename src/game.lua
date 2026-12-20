@@ -96,7 +96,7 @@ function game.power(hook, ...) powers.call(game, hook, ...) end
 -- HIT STREAK: every hit adds one, from your weapons and your powers. Go too
 -- long without hitting anything and it's gone. The clock never waits: it
 -- runs between fights and during chest spins too (only menus stop it).
-game.STREAK_TIME = 1
+game.STREAK_TIME = 1.25
 game.STREAK_LEVELS = { 25, 75, 150 }     -- on fire, blazing, inferno
 game.STREAK_DAMAGE = 0.1                 -- each level: sword and arrows hit 10% harder
 function game.streakLevel()
