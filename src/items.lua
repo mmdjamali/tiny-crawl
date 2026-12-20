@@ -4,9 +4,15 @@ local util = require("src.util")
 local fx = require("src.fx")
 local input = require("src.input")
 local arrows = require("src.arrows")
+local powers = require("src.powers")
 
 local T = assets.T
 local items = {}
+
+-- How far away you can be, in pixels (a tile is 16).
+local COIN_PULL = 64       -- coins start flying to you
+local POTION_PULL = 44     -- potions too, if you're hurt
+local COLLECT = 10         -- close enough to pick up
 
 ------------------------------------------------------------------------
 -- Pickup: a coin or potion that pops out, bounces, and gets collected.
@@ -47,22 +53,26 @@ function Pickup:update(dt, game)
 
     local p = game.target(self.x, self.y)   -- coins fly to whoever is closest
     local d = util.dist(self.x, self.y, p.x, p.y)
-    if self.kind == "coin" and self.age > 0.4 and d < 40 and not p.dead then
-        -- MAGNET: coins accelerate toward the player
+    local reach = self.kind == "coin" and COIN_PULL or (p.hp < p.maxHp and POTION_PULL or 0)
+    if reach > 0 then reach = reach + powers.magnet(game.has("magnet")) end
+    if self.age > 0.4 and d < reach and not p.dead then
+        -- MAGNET: they speed up as they get closer
         local nx, ny = util.norm(p.x - self.x, p.y - self.y)
-        local pull = (1 - d / 40) * 600 + 80
+        local pull = (1 - d / reach) * 600 + 80
         self.vx = self.vx + nx * pull * dt
         self.vy = self.vy + ny * pull * dt
     end
 
     game.room:move(self, self.vx * dt, self.vy * dt)
 
-    if self.age > 0.3 and d < 7 and not p.dead then
+    if self.age > 0.3 and d < COLLECT and not p.dead then
         if self.kind == "coin" then
             self.dead = true
             game.gold = game.gold + 1
             game.hud:onGold()
-            assets.play("coins", 0.25, 0.25)
+            -- coins picked up quickly add up, and each one sounds a bit higher
+            local n = fx.number(p, p.x, p.y - 26, 1, { kind = "coin", window = 0.7, stay = true })
+            assets.play("coins", 0.25, 0.03, 0.9 + 0.05 * math.min(n.amount, 16))
             fx.burst(self.x, self.y, { count = 3, speed = 20, up = 30, life = 0.3, colors = { { 1, 0.9, 0.3 } }, size = 1 })
         elseif self.kind == "potion" and p:heal(1) then
             self.dead = true
@@ -75,7 +85,7 @@ function Pickup:update(dt, game)
 end
 
 function Pickup:collectDrawables(list)
-    table.insert(list, { y = self.y, draw = function() self:draw() end })
+    table.insert(list, util.drawEntry(self, self.y))
 end
 
 function Pickup:draw()
@@ -101,12 +111,17 @@ function Pickup:draw()
 end
 
 ------------------------------------------------------------------------
--- Chest: falls from the ceiling when a room is cleared.
+-- Chest: holds a random power (see roulette.lua).
+-- The free one falls from the sky when a clearing is safe. One with
+-- opts.cost already stands there, and you can buy it. Opening takes a button
+-- press (F), see Player:update.
+-- opts.min: lowest rarity inside (boss chests are never common).
 ------------------------------------------------------------------------
 local Chest = {}
 Chest.__index = Chest
 
-function items.chest(x, y)
+function items.chest(x, y, opts)
+    opts = opts or {}
     local self = setmetatable({}, Chest)
     self.x, self.y = x, y
     self.z, self.vz = 120, 0
@@ -116,6 +131,8 @@ function items.chest(x, y)
     self.timer = 0
     self.t = 0
     self.dead = false
+    self.cost, self.min = opts.cost, opts.min
+    if self.cost then self.state, self.z = "closed", 0 end
     return self
 end
 
@@ -141,12 +158,6 @@ function Chest:update(dt, game)
                 self.squash.v = self.squash.v + 5
             end
         end
-    elseif self.state == "closed" then
-        local p = game.target(self.x, self.y)
-        if util.dist(self.x, self.y, p.x, p.y) < 13 then
-            self.state, self.timer = "wiggle", 0
-            assets.play("chest", 0.7)
-        end
     elseif self.state == "wiggle" then
         -- anticipation: shake before it opens
         self.timer = self.timer + dt
@@ -158,15 +169,61 @@ function Chest:update(dt, game)
             fx.ring(self.x, self.y, 20, 0.4, { 1, 0.9, 0.4 })
             assets.play("coins", 0.6)
             fx.shake(0.15)
-            for _ = 1, 6 + game.depth do table.insert(game.pickups, items.pickup("coin", self.x, self.y - 4)) end
+            game.openChest(self)
+            if self.paid then return end   -- bought chests: just the power
+            for _ = 1, 5 do table.insert(game.pickups, items.pickup("coin", self.x, self.y - 4)) end
             table.insert(game.pickups, items.pickup("potion", self.x, self.y - 4))
-            for _ = 1, love.math.random(3, 5) do table.insert(game.arrows, arrows.loose(self.x, self.y - 4)) end
+            for _ = 1, love.math.random(1, 2) do table.insert(game.arrows, arrows.loose(self.x, self.y - 4)) end
         end
     end
 end
 
+-- The chest this hero could open right now (the closest one in reach), or nil.
+function items.chestNear(game, p)
+    local best, bestD = nil, 22
+    for _, c in ipairs(game.chests) do
+        local d = util.dist(c.x, c.y, p.x, p.y)
+        if c.state == "closed" and d < bestD then best, bestD = c, d end
+    end
+    return best
+end
+
+-- Someone pressed the open button next to it.
+function Chest:tryOpen(game)
+    if self.cost and game.gold < self.cost then
+        fx.text(self.x, self.y - 30, "NEED " .. self.cost .. " GOLD", { 1, 0.5, 0.45 })
+        assets.play("select", 0.3, 0, 0.6)
+        self.squash.v = self.squash.v + 6
+        return
+    end
+    if self.cost then game.payChest(self) end
+    self.state, self.timer = "wiggle", 0
+    assets.play("chest", 0.7)
+end
+
+-- A little key cap over the chest: "[F] OPEN". Drawn after the lighting.
+function Chest:drawPrompt(game, key)
+    local poor = self.cost and game.gold < self.cost
+    local font, text = assets.font, self.cost and "BUY" or "OPEN"
+    local kw, tw = font:getWidth(key) + 5, font:getWidth(text)
+    local x = math.floor(self.x - (kw + 3 + tw) / 2)
+    local y = math.floor(self.y - (self.cost and 42 or 31) + math.sin(self.t * 5) + 0.5)
+    love.graphics.setFont(font)
+    love.graphics.setColor(0.06, 0.04, 0.08, 0.85)
+    love.graphics.rectangle("fill", x - 2, y - 2, kw + tw + 8, 14)
+    love.graphics.setColor(0.55, 0.52, 0.65)
+    love.graphics.rectangle("fill", x, y, kw, 10)
+    love.graphics.setColor(0.95, 0.94, 1)
+    love.graphics.rectangle("fill", x, y, kw, 8)
+    love.graphics.setColor(0.12, 0.09, 0.16)
+    love.graphics.print(key, x + 3, y - 1)
+    love.graphics.setColor(poor and { 1, 0.45, 0.4 } or { 1, 0.9, 0.5 })
+    love.graphics.print(text, x + kw + 3, y - 1)
+    love.graphics.setColor(1, 1, 1)
+end
+
 function Chest:collectDrawables(list)
-    table.insert(list, { y = self.y, draw = function() self:draw() end })
+    table.insert(list, util.drawEntry(self, self.y))
 end
 
 function Chest:draw()
@@ -182,6 +239,18 @@ function Chest:draw()
     end
     local tile = self.state == "open" and T.chestOpen or T.chest
     assets.draw(tile, x, math.floor(y - self.z + 0.5), r, 1 + s, 1 - s)
+    if self.cost and self.state == "closed" then
+        -- price tag
+        local str = tostring(self.cost)
+        local left = math.floor(x - (assets.font:getWidth(str) + 6) / 2)
+        love.graphics.setFont(assets.font)
+        love.graphics.setColor(0.05, 0.03, 0.08, 0.75)
+        love.graphics.rectangle("fill", left - 2, self.y - 28, assets.font:getWidth(str) + 10, 11)
+        love.graphics.setColor(1, 0.85, 0.3)
+        love.graphics.rectangle("fill", left, math.floor(self.y) - 25, 4, 5)
+        love.graphics.print(str, left + 6, math.floor(self.y) - 27)
+        love.graphics.setColor(1, 1, 1)
+    end
 end
 
 return items

@@ -6,6 +6,7 @@ assets.TILE = 16
 -- Tile numbers inside assets/dungeon.png (12 columns x 11 rows, counted
 -- left-to-right, top-to-bottom starting at 0). Naming them keeps the
 -- rest of the code readable.
+local biomeart = require("src.biomeart")
 assets.T = {
     -- walls
     wallTL = 1, wallT = 2, wallTR = 3,
@@ -24,7 +25,18 @@ assets.T = {
     slime = 108, bat = 120, ghost = 121, spider = 122,
     -- items
     sword = 104, potion = 115,
+    -- OUTDOORS: tiles from the second sheet, assets/town.png. Same layout,
+    -- but we add 200 so both sheets can share one list of numbers.
+    grass = 200, grassTufts = 201, grassFlowers = 202, stones = 243,
+    bush = 205, tree = 228, treeGold = 227,
+    tallTop = 204, tallBottom = 216,           -- a tall tree is two tiles
+    tallTopGold = 203, tallBottomGold = 215,
+    fern = 217, mushroom = 229,
+    log = 306, hive = 294, post = 247,
+    dirt = 212,   -- top-left of a 3x3 dirt patch (rows are 12 apart)
 }
+
+for name, id in pairs(biomeart.ids) do assets.T[name] = id end    -- desert and snow, from 400 up
 
 function assets.load()
     -- Sprite sheet + one "quad" (a rectangle inside the image) per tile.
@@ -36,9 +48,18 @@ function assets.load()
         assets.quads[i] = love.graphics.newQuad(cx * 16, cy * 16, 16, 16, sw, sh)
     end
 
-    -- Read the "void" color from tile 0 so the background matches the walls.
-    local data = love.image.newImageData("assets/dungeon.png")
-    assets.voidColor = { data:getPixel(4, 4) }
+    assets.townSheet = love.graphics.newImage("assets/town.png")
+    for i = 0, 131 do
+        local cx, cy = i % 12, math.floor(i / 12)
+        assets.quads[200 + i] = love.graphics.newQuad(cx * 16, cy * 16, 16, 16, assets.townSheet:getDimensions())
+    end
+
+    local biomeQuads
+    assets.biomeSheet, biomeQuads = biomeart.make(love.image.newImageData("assets/dungeon.png"), love.image.newImageData("assets/town.png"))
+    for id, quad in pairs(biomeQuads) do assets.quads[id] = quad end
+
+    -- What you see behind everything: deep forest shade.
+    assets.voidColor = { 0.1, 0.16, 0.13 }
 
     -- Sounds: every folder in assets/sfx is a group; we pick a random
     -- file from the group each time so repeated sounds don't get boring.
@@ -66,6 +87,9 @@ function assets.load()
     assets.sfx.orb = {}
     for i = 1, 3 do table.insert(assets.sfx.orb, assets.synthOrb(i)) end
 
+    -- chest wins: one fanfare per rarity, common to legendary
+    for i = 1, 4 do assets.sfx["win" .. i] = { assets.synthWin(i) } end
+
     assets.music = {}
     for _, name in ipairs({ "start", "clear", "death" }) do
         assets.music[name] = love.audio.newSource("assets/music/" .. name .. ".ogg", "static")
@@ -73,6 +97,66 @@ function assets.load()
 
     assets.font = love.graphics.newFont(8, "mono")
     assets.bigFont = love.graphics.newFont(16, "mono")
+
+    assets.tinyFont = assets.makeTinyFont()
+
+    -- FIRE SHADER: runs once for every pixel of a rectangle and decides its
+    -- color. How it works:
+    --   1. start with a candle shape: round at the bottom, pointed at the top
+    --   2. push it left and right with noise that scrolls upward. The higher
+    --      up, the bigger the push, so the base stands still and the tip dances
+    --   3. cut it into tongues with tall, thin noise that rises even faster
+    --   4. snap the result to a few flat colors, darkest at the edge
+    -- Size and seed are sneaked in through the drawing color (see drawFlame).
+    -- That way many flames can be drawn in one go, each a different one.
+    assets.fireShader = love.graphics.newShader([[
+        extern number time;
+        extern vec3 edge;       // dark outline
+        extern vec3 outer;
+        extern vec3 middle;
+        extern vec3 core;
+
+        number hash(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 437.58); }
+        number noise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                       mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen) {
+            number heat = color.r * 1.25;                   // 0 = out, 1 = huge
+            number seed = color.g * 40.0;
+            number x = (uv.x - 0.5) * 2.0;                  // -1 left .. 1 right
+            number y = (1.0 - uv.y) / (0.35 + 0.6 * heat);  // 0 bottom .. 1 tip of the flame
+            if (heat < 0.02) return vec4(0.0);
+
+            // sway: big slow waves and small quick ones, stronger higher up
+            x += (noise(vec2(x * 0.8 + 5.0 + seed, y * 1.6 - time * 1.5)) - 0.5) * y * 0.65;
+            x += (noise(vec2(x * 2.0 + 9.0 + seed, y * 3.5 - time * 2.8)) - 0.5) * y * 0.4;
+
+            // candle shape: how far inside are we? 1 = middle, 0 = edge
+            number wide = (0.5 + 0.28 * heat) * sqrt(clamp((y + 0.02) * 7.0, 0.0, 1.0))
+                        * pow(clamp(1.12 - y, 0.0, 1.0), 0.75);
+            number inside = 1.0 - abs(x) / max(wide, 0.001);
+
+            // tongues: noise stretched tall and rising
+            number n = noise(vec2(x * 3.6 + seed, y * 1.9 - time * 2.6)) * 0.65
+                     + noise(vec2(x * 7.5 + 3.0 + seed, y * 3.8 - time * 4.2)) * 0.35;
+            number f = inside * 0.95 + (n - 0.55) * (0.35 + 1.25 * y) + 0.12 - y * 0.22;
+
+            if (f < 0.1) return vec4(0.0);
+            vec3 c = edge;
+            if (f > 0.2) c = outer;
+            if (f > 0.44) c = middle;
+            if (f > 0.72) c = core;
+            return vec4(c, 1.0);
+        }
+    ]])
+    assets.pixel = love.graphics.newImage(love.image.newImageData(1, 1))     -- see-through: only for shaders
+    local white = love.image.newImageData(1, 1)
+    white:setPixel(0, 0, 1, 1, 1, 1)
+    assets.white = love.graphics.newImage(white)      -- a white dot: stretch and color it to draw boxes in a batch
 
     -- Shader that turns a sprite white. Used for the "hit flash".
     assets.flashShader = love.graphics.newShader([[
@@ -95,6 +179,73 @@ function assets.load()
     end)
     assets.glow = love.graphics.newImage(glow)
     assets.glow:setFilter("linear", "linear")
+end
+
+-- FIRE. Call startFire once, then drawFlame as often as you like, then
+-- love.graphics.setShader() to go back to normal drawing.
+local FIRE = {   -- dark edge, outer, middle, core
+    { { 0.36, 0.06, 0.1 }, { 0.88, 0.22, 0.12 }, { 1, 0.56, 0.13 }, { 1, 0.9, 0.42 } },
+    { { 0.07, 0.07, 0.38 }, { 0.16, 0.3, 0.92 }, { 0.25, 0.68, 1 }, { 0.82, 0.98, 1 } },   -- blue fire
+}
+local FIRE_PARTS = { "edge", "outer", "middle", "core" }
+
+-- blue: 0 = orange fire, 1 = blue fire, or anything between.
+function assets.fireColors(blue)
+    local colors = {}
+    for i = 1, 4 do
+        local a, b = FIRE[1][i], FIRE[2][i]
+        colors[i] = { a[1] + (b[1] - a[1]) * blue, a[2] + (b[2] - a[2]) * blue, a[3] + (b[3] - a[3]) * blue }
+    end
+    return colors
+end
+
+function assets.startFire(time, colors)
+    local shader = assets.fireShader
+    shader:send("time", time % 200)
+    for i, part in ipairs(FIRE_PARTS) do shader:send(part, colors[i]) end
+    love.graphics.setShader(shader)
+end
+
+-- One flame standing on (x, y). heat: 0 = out, 1 = huge. seed: 0..1
+function assets.drawFlame(x, y, w, h, heat, seed)
+    love.graphics.setColor(math.min(1, heat / 1.25), seed or 0, 0)
+    love.graphics.draw(assets.pixel, math.floor(x - w / 2), math.floor(y - h), 0, w, h)
+end
+
+-- Turns pixel art written as text into a picture. Drawing the picture is one
+-- step; drawing the text pixel by pixel would be about 60, every frame.
+function assets.iconImage(rows, colors)
+    local data = love.image.newImageData(#rows[1], #rows)
+    for y = 1, #rows do
+        for x = 1, #rows[y] do
+            local c = colors[rows[y]:sub(x, x)]
+            if c then data:setPixel(x - 1, y - 1, c[1], c[2], c[3], 1) end
+        end
+    end
+    return love.graphics.newImage(data)
+end
+
+-- A 3x5 pixel font for damage numbers. LÖVE can turn a picture into a font:
+-- glyphs side by side, with a column of one special color between them.
+function assets.makeTinyFont()
+    local glyphs = "0123456789+"
+    local rows = {
+        "### .#. ### ### #.# ### ### ### ### ### ...",
+        "#.# ##. ..# ..# #.# #.. #.. ..# #.# #.# .#.",
+        "#.# .#. ### .## ### ### ### .#. ### ### ###",
+        "#.# .#. #.. ..# ..# ..# #.# .#. #.# ..# .#.",
+        "### ### ### ### ..# ### ### .#. ### ### ...",
+    }
+    local w = #rows[1] + 2
+    local data = love.image.newImageData(w, 5)
+    for y = 0, 4 do
+        for x = 0, w - 1 do
+            local c = rows[y + 1]:sub(x, x)
+            if x % 4 == 0 then data:setPixel(x, y, 1, 0, 1, 1)          -- separator
+            elseif c == "#" then data:setPixel(x, y, 1, 1, 1, 1) end
+        end
+    end
+    return love.graphics.newImageFont(data, glyphs, 1)   -- 1 = gap between letters
 end
 
 -- SYNTHESIZED SOUND: a soft bowstring "thwip", built sample by sample.
@@ -290,6 +441,34 @@ function assets.synthBowReady(variant)
     return toSource(samples, count, rate, 0.7)
 end
 
+-- SYNTHESIZED: slot machine win bells. Each note is a bell (a sine plus two
+-- quieter, higher ones) and they run up a happy major chord. Rarer wins
+-- play more notes, and the top two end on a chord that rings out.
+function assets.synthWin(order)
+    local rate = 44100
+    local steps = ({ { 0, 7 }, { 0, 4, 7, 12 }, { 0, 4, 7, 12, 16, 19, 24 },
+        { 0, 4, 7, 12, 7, 12, 16, 19, 16, 19, 24, 28, 24, 28, 31, 36 } })[order]
+    local gap = order == 4 and 0.075 or 0.07
+    local notes = {}
+    for i, s in ipairs(steps) do notes[i] = { at = (i - 1) * gap, semi = s, ring = 9 } end
+    if order >= 3 then
+        for _, s in ipairs({ 12, 16, 19, 24 }) do table.insert(notes, { at = #steps * gap, semi = s, ring = 3 }) end
+    end
+    local duration = #steps * gap + ({ 0.35, 0.5, 1.1, 1.6 })[order]
+    local count = math.floor(rate * duration)
+    local samples = {}
+    for i = 0, count - 1 do samples[i] = 0 end
+    for _, n in ipairs(notes) do
+        local w = 523.25 * 2 ^ (n.semi / 12) * 2 * math.pi   -- 523 Hz is the note C5
+        for i = math.floor(n.at * rate), count - 1 do
+            local t = i / rate - n.at
+            local env = math.exp(-t * n.ring) * math.min(1, t / 0.003)
+            samples[i] = samples[i] + env * (math.sin(w * t) + 0.35 * math.sin(w * 2 * t) + 0.15 * math.sin(w * 3.01 * t))
+        end
+    end
+    return toSource(samples, count, rate, 0.6)
+end
+
 -- SYNTHESIZED: a monster ROAR. A buzzy low "sawtooth" wave (rich in
 -- harmonics, like a throat) plus rough noise, both run through a
 -- low-pass filter so it rumbles instead of hissing. A fast wobble in
@@ -361,7 +540,7 @@ function assets.play(name, volume, pitchVariation, pitch)
     if lastPlayed[name] and now - lastPlayed[name] < 0.045 then return end
     lastPlayed[name] = now
     -- own random generator: sounds skip on real time, so they mustn't touch
-    -- the game's random numbers (LAN play needs both sides to match)
+    -- the game's random numbers (so a run can be replayed exactly)
     local src = list[soundRng:random(#list)]:clone()
     src:setVolume(volume or 1)
     src:setPitch((pitch or 1) + (soundRng:random() * 2 - 1) * (pitchVariation or 0.1))
@@ -376,10 +555,16 @@ function assets.jingle(name, volume)
     src:play()
 end
 
+-- Which image a tile number lives in.
+function assets.sheetFor(id)
+    return id >= 400 and assets.biomeSheet or id >= 200 and assets.townSheet or assets.sheet
+end
+
 -- Draw a tile. By default its origin is the bottom-center, which is where
 -- a character's feet are. Scaling then squashes "into the floor".
-function assets.draw(id, x, y, r, sx, sy, ox, oy)
-    love.graphics.draw(assets.sheet, assets.quads[id], x, y, r or 0, sx or 1, sy or 1, ox or 8, oy or 16)
+-- `lean` slants the tile sideways (feet stay put): used for wind.
+function assets.draw(id, x, y, r, sx, sy, ox, oy, lean)
+    love.graphics.draw(assets.sheetFor(id), assets.quads[id], x, y, r or 0, sx or 1, sy or 1, ox or 8, oy or 16, lean or 0)
 end
 
 -- Draw a tile with a white flash on top (amount 0..1).

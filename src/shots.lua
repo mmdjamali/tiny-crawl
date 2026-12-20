@@ -46,7 +46,7 @@ function Shot:update(dt, game)
     self.speed = self.speed + self.accel * dt
     local nx = self.x + self.dirX * self.speed * dt
     local ny = self.y + self.dirY * self.speed * dt
-    if game.room:isSolidAt(nx, ny) then
+    if game.room:blocksShot(nx, ny) then
         local prop = game.room:propAt(math.floor(nx / 16), math.floor(ny / 16))
         if prop and prop.hp ~= math.huge then game.room:hitProp(prop) end
         self:pop()
@@ -71,7 +71,7 @@ function Shot:update(dt, game)
 end
 
 function Shot:collectDrawables(list)
-    table.insert(list, { y = self.y, draw = function() self:draw() end })
+    table.insert(list, util.drawEntry(self, self.y))
 end
 
 function Shot:draw()

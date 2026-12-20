@@ -12,6 +12,7 @@ function fx.reset()
     fx.ghosts = {}     -- dash afterimages
     fx.rings = {}      -- expanding circles
     fx.texts = {}      -- floating "+1" etc.
+    fx.numbers = {}    -- damage numbers and coin combos
     fx.trauma = 0      -- screen shake amount 0..1
     fx.hitstop = 0     -- seconds the game is frozen for impact
     fx.shakeX, fx.shakeY = 0, 0
@@ -88,7 +89,75 @@ function fx.text(x, y, str, color)
     table.insert(fx.texts, { x = x, y = y, str = str, life = 0.9, maxLife = 0.9, color = color or { 1, 1, 1 } })
 end
 
+-- NUMBERS that pop out of things. Amounts with the same `key` (an enemy, or
+-- a player's coins) that come quickly add up into one growing number, so a
+-- swarm of bees makes one big "45" instead of nine tiny fives.
+-- opts: window (seconds to keep adding up), stay (each add restarts the window)
+local drift = 0
+function fx.number(key, x, y, amount, opts)
+    for _, n in ipairs(fx.numbers) do
+        if n.key == key and n.kind == opts.kind and n.age < opts.window then
+            n.amount = n.amount + amount
+            n.life, n.pop = n.maxLife, 0.1
+            if opts.stay then n.age, n.x, n.y = 0, x, y end
+            return n
+        end
+    end
+    drift = (drift + 1) % 5       -- fan out, so numbers don't cover each other
+    local n = { key = key, kind = opts.kind, x = x, y = y, amount = amount, vx = (drift - 2) * 9, vy = -42,
+        age = 0, life = 0.75, maxLife = 0.75, pop = 0.1 }
+    if opts.kind == "coin" then n.vx, n.vy = 0, -14 end
+    table.insert(fx.numbers, n)
+    if #fx.numbers > 60 then table.remove(fx.numbers, 1) end
+    return n
+end
+
+function fx.damage(e, x, y, amount)
+    fx.number(e, x, y, util.showDamage(amount), { kind = "damage", window = 0.22 })
+end
+
+-- Small hits are white; the bigger the hit, the hotter the color.
+local HEAT = {
+    { 200, { 1, 0.35, 0.75 } }, { 80, { 1, 0.3, 0.25 } }, { 40, { 1, 0.6, 0.2 } },
+    { 20, { 1, 0.9, 0.35 } }, { 0, { 1, 1, 1 } },
+}
+
+-- Drawn after the lighting, so they stay bright.
+function fx.drawNumbers()
+    for _, n in ipairs(fx.numbers) do
+        local coin = n.kind == "coin"
+        local str = coin and "+" .. n.amount or tostring(n.amount)
+        local color = { 1, 0.85, 0.3 }
+        if not coin then
+            for _, h in ipairs(HEAT) do
+                if n.amount >= h[1] then color = h[2] break end
+            end
+        end
+        -- tiny digits; only really big hits get the normal font
+        local font = (not coin and n.amount >= 80) and assets.font or assets.tinyFont
+        if n.pop > 0 then color = { 1, 1, 1 } end   -- blinks white when it changes
+        local x = math.floor(n.x - font:getWidth(str) / 2)
+        local y = math.floor(n.y - font:getHeight() / 2) - (n.pop > 0.05 and 2 or 0)
+        local a = math.min(1, n.life * 5)
+        love.graphics.setFont(font)
+        love.graphics.setColor(0.06, 0.03, 0.08, a)
+        for _, o in ipairs({ { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } }) do love.graphics.print(str, x + o[1], y + o[2]) end
+        love.graphics.setColor(color[1], color[2], color[3], a)
+        love.graphics.print(str, x, y)
+    end
+    love.graphics.setColor(1, 1, 1, 1)
+end
+
 function fx.update(dt)
+    for i = #fx.numbers, 1, -1 do
+        local n = fx.numbers[i]
+        n.age, n.life, n.pop = n.age + dt, n.life - dt, n.pop - dt
+        local slow = math.exp(-4 * dt)
+        n.vx, n.vy = n.vx * slow, n.vy * slow
+        n.x, n.y = n.x + n.vx * dt, n.y + n.vy * dt
+        if n.life <= 0 then table.remove(fx.numbers, i) end
+    end
+
     -- shake
     fx.trauma = math.max(0, fx.trauma - dt * 2)
     local power = fx.trauma * fx.trauma * 6

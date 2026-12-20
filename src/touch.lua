@@ -13,6 +13,7 @@ local assets = require("src.assets")
 local util = require("src.util")
 local input = require("src.input")
 local Hud = require("src.hud")
+local powermenu = require("src.powermenu")
 
 local touch = {}
 
@@ -68,8 +69,19 @@ function touch.pressed(id, wx, wy, game)
         end
         if game.state == "paused" then input.trigger("pause") end   -- tap anywhere else to resume
         return
+    elseif game.state == "powers" then
+        local i = powermenu.slotAt(x, y)
+        if i then powermenu.sel = i else powermenu.close(game) end
+        return
     elseif game.state ~= "play" then
         input.trigger("start")        -- title / game over: tap to continue
+        return
+    end
+
+    -- tap a chest you're standing next to: open it
+    local chest = game.player.nearChest
+    if chest and math.abs(x - game.OX - chest.x) < 24 and y - game.OY < chest.y + 8 and y - game.OY > chest.y - 46 then
+        input.trigger("use")
         return
     end
 
@@ -78,7 +90,8 @@ function touch.pressed(id, wx, wy, game)
             owners[id] = name
             b.held = true
             b.press.v = b.press.v + 12
-            input.trigger(name)
+            -- next to a chest, the swap button opens it
+            input.trigger(name == "swap" and game.player.nearChest and "use" or name)
             if name == "attack" then aimDrag = nil end
             return
         end
@@ -293,7 +306,12 @@ function touch.draw(game)
     local dx, dy = drawButton(buttons.dash, 1)
     drawPixels(ICONS.dash, dx, dy, p.dashCD > 0 and 0.35 or 0.9)
     local sx, sy = drawButton(buttons.swap, 1)
-    drawPixels(ICONS.swap, sx, sy, 0.9)
+    if p.nearChest then
+        love.graphics.setColor(1, 1, 1)
+        assets.draw(assets.T.chest, sx, sy, 0, 1, 1, 8, 8)
+    else
+        drawPixels(ICONS.swap, sx, sy, 0.9)
+    end
     local px, py = drawButton(buttons.pause, 0.8)
     drawPixels(ICONS.pause, px, py, 0.8)
     love.graphics.setColor(1, 1, 1)

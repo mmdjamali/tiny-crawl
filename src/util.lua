@@ -10,6 +10,23 @@ function util.rand(a, b) return a + love.math.random() * (b - a) end
 function util.choose(list) return list[love.math.random(#list)] end
 function util.sign(x) return x > 0 and 1 or (x < 0 and -1 or 0) end
 
+-- An entry for the y-sorted draw list (see drawWorld in game.lua). Each thing
+-- makes its entry once and reuses it: building new ones for everything 60
+-- times a second only creates garbage for Lua to clean up.
+function util.drawEntry(thing, y)
+    local e = thing.entry
+    if not e then
+        e = { draw = function() thing:draw() end }
+        thing.entry = e
+    end
+    e.y = y
+    return e
+end
+
+-- Damage as shown to the player: 10 times the real number, because a
+-- "15" feels better than a "1.5".
+function util.showDamage(x) return math.floor(x * 10 + 0.5) end
+
 -- Returns a unit vector (length 1) pointing the same way as (x, y).
 function util.norm(x, y)
     local l = util.len(x, y)

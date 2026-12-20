@@ -12,18 +12,20 @@ local fx = require("src.fx")
 local input = require("src.input")
 local shots = require("src.shots")
 local Enemy = require("src.enemies")
+local path = require("src.path")
 
 local Boss = {}
 Boss.__index = Boss
 
--- The room's walkable floor in pixels (walls are around it).
-local MIN_X, MAX_X = 16, 18 * 16 - 16
-local MIN_Y, MAX_Y = 32, 9 * 16
+-- The room's walkable floor in pixels (walls are around it). Boss.new sets
+-- the other two, since rooms come in different sizes.
+local MIN_X, MIN_Y = 16, 32
+local MAX_X, MAX_Y
 
 Boss.types = {
     cyclops = {
         name = "GRUK", title = "THE CYCLOPS", tile = 109,
-        hp = 26, speed = 26,
+        hp = 55, speed = 26,
         attacks = { "charge", "slam" },
         rage = { "charge", "slam", "slam" },
         colors = { { 0.95, 0.7, 0.45 }, { 0.7, 0.45, 0.3 } },
@@ -31,7 +33,7 @@ Boss.types = {
     },
     crab = {
         name = "KRAKKA", title = "THE RED CRAB", tile = 110,
-        hp = 30, speed = 34,
+        hp = 130, speed = 34,
         attacks = { "volley", "charge", "scuttle" },
         rage = { "volley", "charge", "scuttle", "volley" },
         colors = { { 0.95, 0.3, 0.25 }, { 0.6, 0.15, 0.15 } },
@@ -39,7 +41,7 @@ Boss.types = {
     },
     shaman = {
         name = "MORVETH", title = "THE HOLLOW SHAMAN", tile = 111,
-        hp = 24, speed = 22, floats = true,
+        hp = 240, speed = 22, floats = true,
         attacks = { "nova", "summon", "teleport" },
         rage = { "nova", "teleport", "summon", "nova" },
         colors = { { 0.75, 0.6, 1 }, { 0.45, 0.3, 0.7 } },
@@ -57,7 +59,8 @@ function Boss.forDepth(depth)
     return kind, loop
 end
 
-function Boss.new(kind, x, y, loop)
+function Boss.new(kind, x, y, loop, room)
+    MAX_X, MAX_Y = room.W * 16 - 16, (room.H - 1) * 16
     local def = Boss.types[kind]
     local self = setmetatable({}, Boss)
     self.kind, self.bossKind, self.def = "boss", kind, def
@@ -66,7 +69,7 @@ function Boss.new(kind, x, y, loop)
     self.vx, self.vy, self.vz = 0, 0, 0
     self.kx, self.ky = 0, 0
     self.hw, self.hh = 9, 4
-    self.maxHp = math.floor(def.hp * (1 + 0.4 * (loop or 0)))
+    self.maxHp = math.floor(def.hp * (1 + 3 * (loop or 0)))   -- 4x health the second time, 7x the third
     self.hp = self.maxHp
     self.shownHp = self.hp                 -- the white "damage trail" on the health bar
     self.speedMul = 1 + 0.15 * (loop or 0)
@@ -207,6 +210,11 @@ function Boss:update(dt, game)
     self.timer = self.timer - dt
     local s = self.state
     local speed = self.def.speed * self.speedMul * (self.rage and 1.3 or 1)
+    if self.coldT then                 -- Frost Edge
+        speed = speed * self.cold
+        self.coldT = self.coldT - dt
+        if self.coldT <= 0 then self.coldT = nil end
+    end
 
     if s == "intro" then
         -- 0.9s: a growing shadow on the floor. Then it falls from above.
@@ -245,7 +253,25 @@ function Boss:update(dt, game)
 
     if s == "walk" then
         self.squash.target = 0
+        if game.allDead() then
+            -- won: one last roar, then stand there looking proud
+            if not self.gloated then
+                self.gloated = true
+                assets.play("roar", 0.6, 0.05)
+                self.squash.v = self.squash.v - 16
+                fx.ring(self.x, self.y - 14, 30, 0.4, self.def.light)
+            end
+            self.timer = math.max(self.timer, 0.5)   -- no more attacks
+            p = self                                  -- nobody to walk to
+        else
+            self.gloated = false
+        end
         local nx, ny = self:aimAt(p)
+        if p ~= self and self.bossKind ~= "shaman" then
+            -- walk around trees (charging into them is still its own fault)
+            local gx, gy = path.next(room, self, p.x, p.y)
+            nx, ny = util.norm(gx - self.x, gy - self.y)
+        end
         local d = util.dist(self.x, self.y, p.x, p.y)
         if self.bossKind == "shaman" then
             -- keeps its distance, drifting around you
@@ -389,7 +415,7 @@ function Boss:update(dt, game)
     elseif s == "summonWind" then
         if self.timer <= 0 then
             for _ = 1, self.rage and 3 or 2 do
-                local x, y = room:randomFloor(p.x, p.y, 50)
+                local x, y = room:randomFloor(p.x, p.y, 50, room.endless and 120 or nil)
                 local e = Enemy.new(util.choose({ "bat", "slime", "bat" }), x, y)
                 e.minion = true
                 table.insert(game.enemies, e)
@@ -407,7 +433,7 @@ function Boss:update(dt, game)
             self.hidden = true
             self.alpha = 0
             fx.burst(self.x, self.y - 10, { count = 14, speed = 50, up = 40, colors = self.def.colors, gravity = 0, life = 0.5 })
-            local x, y = room:randomFloor(p.x, p.y, 90)
+            local x, y = room:randomFloor(p.x, p.y, 90, room.endless and 130 or nil)
             self.x, self.y = clampToFloor(x, y, self.hw, self.hh)
             unstick(self, room)
             setState(self, "fadeIn", 0.4)
@@ -467,8 +493,11 @@ end
 -- Shockwaves: rings on the floor that grow outward. Dash through them!
 -- The floor is seen at an angle, so rings are squashed ellipses (0.6).
 function Boss:updateHazards(dt, game)
-    for i = #self.hazards, 1, -1 do
-        local h = self.hazards[i]
+    -- keep our own hold on the list: a Thorn Coat can kill the boss in the
+    -- middle of this loop, and dying swaps self.hazards for an empty one
+    local list = self.hazards
+    for i = #list, 1, -1 do
+        local h = list[i]
         h.r = h.r + h.speed * dt
         h.speed = h.speed * math.exp(-0.6 * dt)
         for _, p in ipairs(game.players) do
@@ -484,7 +513,7 @@ function Boss:updateHazards(dt, game)
                 vz = util.rand(20, 50), gravity = 250, life = 0.4, size = 1,
                 color = util.choose({ { 0.75, 0.65, 0.55 }, { 0.5, 0.45, 0.45 } }) })
         end
-        if h.r > h.max then table.remove(self.hazards, i) end
+        if h.r > h.max then table.remove(list, i) end
     end
 end
 
@@ -492,18 +521,22 @@ end
 -- getting hit, getting angry, dying
 ------------------------------------------------------------------------
 
-function Boss:hurt(damage, dirX, dirY, game)
+function Boss:hurt(damage, dirX, dirY, game, soft)
     if not self:canBeHit() then return end
     self.hp = self.hp - damage
+    fx.damage(self, self.x, self.y - 36 - self.z, damage)
+    game.addHit()
     self.flash = 0.08
     self.kx, self.ky = dirX * 30, dirY * 30       -- bosses barely budge
     self.squash.v = self.squash.v + 5
     local cx, cy = self:center()
     fx.burst(cx + dirX * 6, self.y, { z = 12 + self.z, count = 5, speed = 70, up = 50, colors = self.def.colors, stain = true })
-    fx.freeze(0.035)
-    fx.shake(0.1)
-    input.rumble(0.25, 0.06)
-    assets.play("hit", 0.6, 0.15, 0.85)
+    if not soft then
+        fx.freeze(0.035)
+        fx.shake(0.1)
+        input.rumble(0.25, 0.06)
+    end
+    assets.play("hit", soft and 0.3 or 0.6, 0.15, 0.85)
 
     if self.hp <= 0 then
         self.dyingT = 0
@@ -599,7 +632,7 @@ function Boss:drawFloor()
 end
 
 function Boss:collectDrawables(list)
-    table.insert(list, { y = self.y, draw = function() self:draw() end })
+    table.insert(list, util.drawEntry(self, self.y))
 end
 
 function Boss:draw()

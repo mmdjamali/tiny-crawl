@@ -10,16 +10,19 @@
 
 # 🗡️ Tiny Crawl
 
-A tiny top-down pixel-art dungeon crawler made with [LÖVE](https://love2d.org).
-Clear each room, open the chest, and take the door down to the next floor.
+A tiny top-down pixel-art action roguelike made with [LÖVE](https://love2d.org).
+Pick a mode on the title screen:
+- **Hex island:** the ground is made of hexagons that fall after a minute. Keep moving!
+- **Endless:** one big forest and monsters that never stop coming. How long can you last?
+- **Forest run:** clear each clearing, open the chest to win a random power, and take the path deeper into the woods.
 
 <p align="center"><img width="800" src="./.github/screenshot.png" alt="Floor 4: the knight facing ghosts, spiders and a bat in a torch-lit room"/></p>
 
 ## ✨ Features
 
 - 🗡️ **Sword and bow**, with a dash that dodges damage
-- 👹 **A boss every 5th floor**, each with its own attacks
-- 👥 **Two-player co-op**, on one screen or over LAN
+- 👹 **A boss every 5th clearing** in Forest run, each with its own attacks
+- 👥 **Two-player co-op** on one screen
 - 🎮 **Keyboard, mouse, gamepad and touch** controls
 - 📺 **Old-TV (CRT) effect** you can toggle
 
@@ -42,7 +45,9 @@ love .
 | Attack | J / X / Space | left click | X / RB / RT |
 | Dash (dodges damage) | K / C / Left Shift | right click | A / B / LB / LT |
 | Swap sword / bow | Q / Tab | mouse wheel or Q | Y |
-| Pause | Esc / P | Esc / P | Start / Back |
+| Pause | Esc / P | Esc / P | Start |
+| Open a chest | F | F | Y (next to it) |
+| See your powers | E / I | E / I | Back |
 | Fullscreen | F11 | F11 | |
 | Old-TV (CRT) effect on/off | F2 | F2 | |
 
@@ -61,35 +66,73 @@ DASH, SWAP and PAUSE. The pause screen has a TV-effect toggle.
 
 Hold attack to draw, release to shoot. A full draw (it sparkles) fires a
 2-damage arrow that pierces through enemies. Arrows stick in walls and can be picked
-back up. Any left in a room are gathered automatically when you leave. Chests and
-barrels drop more.
+back up. Any left in a clearing are gathered automatically when you leave. Chests,
+logs, barrels and beehives drop more.
+
+### Endless mode
+
+One player. Monsters get stronger and more numerous with time, not with your
+power, so a good chest really puts you ahead. A crowd arrives every minute and a boss every 3
+minutes. From 6:00 on, some hits take 2 health, and it keeps growing. You start with a free
+chest, three more are for sale around the map, and bosses drop one. Arrows at the edge of the
+screen point to chests (yellow: you can afford it) and the boss (red). Your longest run is saved.
+
+### Hex island
+
+One player, first version. Stepping on a hexagon starts its 60 second clock
+(GROUND, at the top). For the last 15 it cracks and shakes, and a green arrow points to safe
+ground. Then it falls with everything on it: chests and coins are lost, and monsters count as
+kills and drop their coins next to you. Falling costs 2 health. New hexagons rise around you.
+Five biomes:
+- **Forest:** the normal one.
+- **Swamp:** mud slows you down, oozes split in two, rats and green ghosts.
+- **Desert:** cactuses hurt whoever touches them (knock monsters into them!) and everything is faster.
+- **Snowy forest:** lots of trees, so fights are tight, and monsters are tougher.
+- **Frozen lake:** you slide on ice, and spirits come in packs of three.
+
+Monsters get
+stronger with time, like in endless mode. There are no bosses here yet.
+
+### Chests and powers
+
+A free chest drops when a clearing is safe, and some clearings have
+another one you can buy with gold. Each one you buy makes the next cost more. Powers are
+common, rare, epic or legendary, and they level up with no limit. Boss chests are never common. Stand next to
+one and press F to open it.
+
+### Numbers
+
+Hits show their damage (10 times the number in the code), and coins picked up
+quickly add up.
+
+### Hit streak
+
+Every hit adds one, from your weapons and your powers, and you lose it after 1
+second without a hit. At 25 hits you're ON FIRE and every kill drops a bonus coin; the fire
+grows at 75 and turns blue at 150.
+
+### Close call
+
+If the last enemy goes down at the same time as you, you get back up with
+1 health.
 
 ### Bosses
 
-Every 5th floor is a boss arena. Floor 5 is Gruk the Cyclops (charges and
-ground slams), floor 10 is Krakka the Red Crab (scuttles and spits orbs), and floor 15 is
+Every 5th clearing is a boss arena. Forest 5 is Gruk the Cyclops (charges and
+ground slams), forest 10 is Krakka the Red Crab (scuttles and spits orbs), and forest 15 is
 Morveth the Hollow Shaman (teleports, rings of orbs, summons bats and slimes). After that
 they return with more health. Each boss gets angry at half health. Dash through
-shockwaves, hide behind tombstones, and slash orbs with the sword to destroy them.
-A red glow behind the door means a boss is next.
+shockwaves, hide behind trees, and slash orbs with the sword to destroy them.
+A red glow at the way out means a boss is next.
 
 ## 👥 Two players
 
-### Same screen
-
-During a run, press START on a second gamepad to join (any gamepad
+During a forest run, press START on a second gamepad to join (any gamepad
 works if player 1 is on keyboard and mouse). Both play on the same screen and share gold.
-Each player has their own hearts, weapon and arrows, and monsters chase whoever is
-closest. A fallen player gets back up in the next room, and the run ends only when both
+Each player has their own health bar, weapon and arrows, and monsters chase whoever is
+closest. A fallen player gets back up in the next clearing, and the run ends only when both
 are down. Bosses have 50% more health with two players. Unplugging player 2's
 controller makes them leave.
-
-### LAN co-op
-
-On two computers on the same network, pick HOST LAN GAME on one. The other
-lists it on the title screen as `JOIN <ip>`; pick it. If it doesn't show up (some routers
-block this), pick JOIN BY IP and type the host's address, or run `love . join <host IP>`.
-The host is player 1. A LAN game can't be paused; Esc leaves it.
 
 ## 📦 Building
 
@@ -125,20 +168,26 @@ Bug reports and pull requests are welcome. For anything larger than a small fix,
 |---|---|
 | `main.lua` | Pixel-perfect scaling (draws at 320x180, scales up by a whole number) |
 | `src/game.lua` | Game states, room flow, y-sorting, lighting, iris transition |
+| `src/endless.lua` | Endless mode: the clock, monster waves, chests. Its tuning numbers are at the top |
+| `src/island.lua` | Hex island: hexagon math, biomes, ground that cracks, falls and rises |
+| `src/biomeart.lua` | Desert and snow pictures, drawn in code |
 | `src/player.lua` | Movement, sword swing, dash, waddle/squash animation |
 | `src/enemies.lua` | Monster types (slime, bat, spider, ghost) and their behaviors |
+| `src/path.lua` | How monsters find their way around trees and logs |
 | `src/boss.lua` | Bosses: a state machine of wind-up, attack and recover, plus shockwaves |
 | `src/shots.lua` | The glowing orbs bosses throw |
 | `src/arrows.lua` | Arrows: flight, sticking in walls, pickup, pixel drawing |
 | `src/items.lua` | Coins, potions, chests |
-| `src/room.lua` | Room building, collision, door, torches, breakable props |
+| `src/powers.lua` | Every power you can win. Want to add one? Instructions are at the top |
+| `src/roulette.lua` | The chest-opening spin |
+| `src/powermenu.lua` | The screen that shows your powers |
+| `src/room.lua` | Builds the forest clearing: ground, trees, wind, way out, fireflies, props, collision |
 | `src/fx.lua` | Particles, screen shake, hit-stop, afterimages, floor stains |
 | `src/touch.lua` | On-screen phone controls (joystick, buttons, auto-aim) |
 | `src/input.lua` | Keyboard, mouse and gamepad, aim modes, rumble |
-| `src/hud.lua` | Hearts, gold, floor counter |
+| `src/hud.lua` | Health bar under the hero, weapons, gold, forest counter |
 | `src/crt.lua` | Old-TV shader (scanlines, curvature, glow), F2 toggles |
 | `src/util.lua` | Math helpers, easing, springs |
-| `src/net.lua` | Two players over LAN, in lockstep |
 | `src/assets.lua` | Sprite sheet, fonts, shaders, sounds (some synthesized in code) |
 | `tools/` | Android and macOS build scripts |
 

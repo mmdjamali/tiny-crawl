@@ -11,6 +11,7 @@ local arrows = {}
 local Arrow = {}
 Arrow.__index = Arrow
 
+local PICKUP = 18  -- how close you need to be to take an arrow back
 local HEIGHT = 6   -- arrows fly at hand height above the floor
 
 -- Draws a pixel-art arrow pointing at `angle`, its tip at (x, y).
@@ -64,7 +65,14 @@ function arrows.new(x, y, dirX, dirY, power)
     return self
 end
 
+-- Extra arrows from powers just vanish in a puff.
+function Arrow:vanish()
+    self.dead = true
+    fx.burst(self.x, self.y, { z = self.z, count = 3, speed = 30, up = 20, life = 0.25, size = 1 })
+end
+
 function Arrow:stick()
+    if self.magic then return self:vanish() end
     self.state = "stuck"
     self.wobble = 1
     self.t = 0
@@ -76,6 +84,7 @@ end
 
 -- After hitting a monster the arrow tumbles to the floor.
 function Arrow:drop()
+    if self.magic then return self:vanish() end
     self.state = "dropped"
     self.vx, self.vy = -self.vx * 0.12 + util.rand(-15, 15), -self.vy * 0.12 + util.rand(-15, 15)
     self.vz = 60
@@ -110,7 +119,7 @@ function Arrow:update(dt, game)
                 self:drop()
                 return
             end
-            if game.room:isSolidAt(nx, ny) then
+            if game.room:blocksShot(nx, ny) then
                 self:stick()
                 return
             end
@@ -122,6 +131,7 @@ function Arrow:update(dt, game)
                     self.hitList[e] = true
                     local dx, dy = util.norm(self.vx, self.vy)
                     e:hurt(self.damage, dx, dy, game)
+                    game.power("onHit", e)
                     if not self.pierce then
                         self:drop()
                         return
@@ -156,7 +166,7 @@ function Arrow:update(dt, game)
     -- pick up arrows lying around (whoever walks over them)
     local p = game.target(self.x, self.y)
     if self.state ~= "flying" and self.t > 0.3 and not p.dead
-        and util.dist(self.x, self.y, p.x, p.y - 4) < 10 then
+        and util.dist(self.x, self.y, p.x, p.y - 4) < PICKUP then
         self.dead = true
         p.arrows = p.arrows + 1
         p.hud:onArrows()
@@ -168,7 +178,7 @@ end
 function Arrow:collectDrawables(list)
     -- flying arrows draw above everything; others sort with the world
     local y = self.state == "flying" and self.y + 100 or self.y
-    table.insert(list, { y = y, draw = function() self:draw() end })
+    table.insert(list, util.drawEntry(self, y))
 end
 
 function Arrow:draw()

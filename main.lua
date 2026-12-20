@@ -15,7 +15,6 @@ local input = require("src.input")
 local game = require("src.game")
 local crt = require("src.crt")
 local touch = require("src.touch")
-local net = require("src.net")
 
 local canvas
 local scale, offsetX, offsetY = 1, 0, 0
@@ -29,14 +28,13 @@ local function updateScale()
     input.view.scale, input.view.x, input.view.y = scale, offsetX, offsetY
 end
 
-function love.load(args)
+function love.load()
     love.mouse.setVisible(false)
     assets.load()
     crt.load()
     canvas = love.graphics.newCanvas(game.W, game.H)
     game.load()
     updateScale()
-    if args[1] == "join" then net.join(args[2]) end   -- love . join 192.168.1.5
 end
 
 function love.resize()
@@ -48,7 +46,7 @@ function love.update(dt)
     -- launch everything through walls.
     dt = math.min(dt, 1 / 30)
     touch.update(dt, game)
-    if not net.update(dt) then game.update(dt) end
+    game.update(dt)
     crt.update(dt)
     input.endFrame()
 end
@@ -77,14 +75,8 @@ function love.keypressed(key)
         updateScale()
         return
     end
-    if game.typing then return game.typeKey(key) end
-    if key == "escape" and net.busy() then net.stop("left the LAN game") return end
     if key == "escape" and game.state == "title" then love.event.quit() end
     input.keypressed(key)
-end
-
-function love.textinput(t)
-    if game.typing then game.typeText(t) end
 end
 
 function love.gamepadpressed(js, button)
@@ -124,10 +116,9 @@ function love.mousemoved(_, _, dx, dy, istouch)
     input.mousemoved(dx, dy)
 end
 
--- A phone app sent to the background stops running: leave the LAN game
--- cleanly so the other side isn't left waiting.
-function love.focus(f)
-    if not f and input.isMobile and net.active then net.stop("left the LAN game") end
+-- Pause when you switch to another app on a phone.
+function love.focus(focused)
+    if not focused and input.isMobile then game.pause() end
 end
 
 -- Pause automatically if the controller is unplugged mid-game
