@@ -75,7 +75,7 @@ function love.keypressed(key)
         updateScale()
         return
     end
-    if key == "escape" and game.state == "title" then love.event.quit() end
+    if key == "escape" and game.state == "title" and love.system.getOS() ~= "Web" then love.event.quit() end
     input.keypressed(key)
 end
 

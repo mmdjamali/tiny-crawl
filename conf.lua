@@ -1,7 +1,7 @@
 -- conf.lua runs before anything else. It configures the window and engine.
 function love.conf(t)
     t.identity = "tiny-crawl"      -- name of the save folder
-    t.version = "11.5"
+    t.version = love._os == "Web" and "11.4" or "11.5"      -- the web player is a bit older
     t.window.title = "Tiny Crawl"
     t.window.width = 1280          -- 4x our 320x180 game resolution
     t.window.height = 720
