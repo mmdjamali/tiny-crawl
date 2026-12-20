@@ -130,7 +130,7 @@ function Arrow:update(dt, game)
                     or (e.tall and util.dist(self.x, self.y, e.x, e.y - 12 - e.z) < e.hw + 3)) then
                     self.hitList[e] = true
                     local dx, dy = util.norm(self.vx, self.vy)
-                    e:hurt(self.damage, dx, dy, game)
+                    e:hurt(self.damage * game.streakDamage(), dx, dy, game)
                     game.power("onHit", e)
                     if not self.pierce then
                         self:drop()

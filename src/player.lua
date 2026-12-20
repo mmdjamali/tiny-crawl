@@ -285,7 +285,7 @@ function Player:checkHits(game)
             if inArc(ex, ey, e.hw + 2) then
                 self.hitList[e] = true
                 local kx, ky = util.norm(ex - cx, ey - cy)
-                e:hurt(1 + 0.5 * game.has("blade"), kx, ky, game)
+                e:hurt((1 + 0.5 * game.has("blade")) * game.streakDamage(), kx, ky, game)
                 game.power("onHit", e)
             end
         end

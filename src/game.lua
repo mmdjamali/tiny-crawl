@@ -98,6 +98,7 @@ function game.power(hook, ...) powers.call(game, hook, ...) end
 -- runs between fights and during chest spins too (only menus stop it).
 game.STREAK_TIME = 1
 game.STREAK_LEVELS = { 25, 75, 150 }     -- on fire, blazing, inferno
+game.STREAK_DAMAGE = 0.1                 -- each level: sword and arrows hit 10% harder
 function game.streakLevel()
     local level = 0
     for i, n in ipairs(game.STREAK_LEVELS) do
@@ -105,6 +106,7 @@ function game.streakLevel()
     end
     return level
 end
+function game.streakDamage() return 1 + game.STREAK_DAMAGE * game.streakLevel() end
 function game.addHit()
     local s = game.streak
     local before = game.streakLevel()
