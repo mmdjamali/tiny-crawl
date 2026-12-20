@@ -78,6 +78,7 @@ function Player:update(dt, game)
         return
     end
 
+    if self.hp >= self.maxHp / 2 then self.lastChance = false end     -- healed up: it works again
     self.invuln = math.max(0, self.invuln - dt)
     self.flash = math.max(0, self.flash - dt)
     self.attackCD = math.max(0, self.attackCD - dt)
@@ -301,10 +302,23 @@ function Player:checkHits(game)
     end
 end
 
+-- LAST CHANCE: damage that would kill you from 2 health or more leaves you at
+-- 1 instead. Until you're back at half health it won't save you again, but
+-- monsters drop more potions (see game:onEnemyKilled).
+function Player:loseHealth(n)
+    if n >= self.hp and self.hp >= 2 and not self.lastChance then
+        self.hp, self.lastChance = 1, true
+        fx.text(self.x, self.y - 34, "LAST CHANCE!", { 1, 0.9, 0.4 })
+        fx.ring(self.x, self.y, 30, 0.5, { 1, 0.9, 0.4 })
+    else
+        self.hp = math.max(0, self.hp - n)
+    end
+end
+
 function Player:hurt(fromX, fromY, game)
     if self.invuln > 0 or (self.star or 0) > 0 or self:isDashing() or self.dead then return end
     if powers.block(game, self) then return end
-    self.hp = math.max(0, self.hp - game.hitDamage())
+    self:loseHealth(game.hitDamage())
     self.invuln = 1.0
     self.flash = 0.12
     local kx, ky = util.norm(self.x - fromX, self.y - fromY)
@@ -328,8 +342,8 @@ end
 
 -- The ground fell away under you (hex island): back on your feet at (x, y).
 function Player:fallInto(x, y, damage, game)
-    self.hp = math.max(0, self.hp - damage)
     self.x, self.y = x, y
+    self:loseHealth(damage)
     self.vx, self.vy, self.dashT = 0, 0, 0
     self.invuln, self.flash = 1.5, 0.12
     self:cancelDraw()

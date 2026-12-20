@@ -312,9 +312,12 @@ function game:onEnemyKilled(e, x, y)
     for _ = 1, e.def.gold + love.math.random(0, 1) do
         table.insert(game.pickups, items.pickup("coin", e.x, e.y - 2))
     end
-    local low = false
-    for _, p in ipairs(game.players) do low = low or (not p.dead and p.hp <= 2) end
-    local potionChance = low and 0.2 or 0.05
+    local low, lastChance = false, false
+    for _, p in ipairs(game.players) do
+        low = low or (not p.dead and p.hp <= 2)
+        lastChance = lastChance or (not p.dead and p.lastChance)
+    end
+    local potionChance = (low and 0.2 or 0.05) + (lastChance and 0.1 or 0)
     if love.math.random() < potionChance then
         table.insert(game.pickups, items.pickup("potion", e.x, e.y - 2))
     end
