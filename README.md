@@ -12,7 +12,7 @@
 
 A tiny top-down pixel-art action roguelike made with [LÖVE](https://love2d.org).
 Pick a mode on the title screen:
-- **Hex island:** the ground is made of hexagons that fall after a minute. Keep moving!
+- **Hex island:** the ground is made of hexagons that fall after 30 seconds. Keep moving!
 - **Endless:** one big forest and monsters that never stop coming. How long can you last?
 - **Forest run:** clear each clearing, open the chest to win a random power, and take the path deeper into the woods.
 
@@ -79,10 +79,12 @@ screen point to chests (yellow: you can afford it) and the boss (red). Your long
 
 ### Hex island
 
-One player, first version. Stepping on a hexagon starts its 60 second clock
-(GROUND, at the top). For the last 15 it cracks and shakes, and a green arrow points to safe
+One player, first version. Stepping on a hexagon starts its 30 second clock.
+You don't see a timer: watch the ground. For the last 15 seconds cracks spread and it gets
+darker. For the last 10 it also shakes and blinks, and a green arrow points to safe
 ground. Then it falls with everything on it: chests and coins are lost, and monsters count as
-kills and drop their coins next to you. Falling costs 2 health. New hexagons rise around you.
+kills and drop their coins next to you. Falling costs 2 health. There are 4 hexagons at a
+time, and new ones rise around you.
 Five biomes:
 - **Forest:** the normal one.
 - **Swamp:** mud slows you down, oozes split in two, rats and green ghosts.
