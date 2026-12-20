@@ -48,8 +48,9 @@ endless.best = { endless = 0, island = 0 }      -- longest run in each mode, in 
 
 function endless.load()
     for mode, file in pairs(SAVES) do
-        local ok, data = pcall(love.filesystem.read, file)
-        endless.best[mode] = ok and tonumber(data) or 0
+        -- look before reading: in a browser, reading a missing file is a crash
+        local data = love.filesystem.getInfo(file) and love.filesystem.read(file)
+        endless.best[mode] = data and tonumber(data) or 0
     end
 end
 

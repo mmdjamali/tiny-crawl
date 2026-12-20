@@ -104,11 +104,12 @@ local shader = love.graphics.newShader([[
 ]])
 
 function crt.load()
-    local ok, data = pcall(love.filesystem.read, SETTINGS)
+    -- look before reading: in a browser, reading a missing file is a crash
+    local data = love.filesystem.getInfo(SETTINGS) and love.filesystem.read(SETTINGS)
     local system = love.system.getOS()
     -- phones: off by default (it's a heavy shader), can be turned on in pause
     if system == "Android" or system == "iOS" then crt.enabled = false end
-    if ok and data then crt.enabled = data:find("crt=on") ~= nil end
+    if data then crt.enabled = data:find("crt=on") ~= nil end
     crt.power = 0
 end
 
