@@ -109,9 +109,16 @@ quickly add up.
 
 ### Hit streak
 
-Every hit adds one, from your weapons and your powers, and you lose it after 1
-second without a hit. At 25 hits you're ON FIRE and every kill drops a bonus coin; the fire
-grows at 75 and turns blue at 150.
+Every hit adds one, from your weapons and your powers, and you lose it after 1.25
+seconds without a hit. At 25 hits you're ON FIRE and every kill drops a bonus coin; the fire
+grows at 75 and turns blue at 150. Each of those levels also makes your sword and arrows hit
+10% harder, up to 30%.
+
+### Last chance
+
+Damage that would kill you from 2 health or more leaves you at 1 instead. After that,
+monsters drop potions more often (+10%) until you're back at half health. Only then can it
+save you again.
 
 ### Close call
 
