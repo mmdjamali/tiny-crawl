@@ -18,6 +18,7 @@
 local crt = {}
 
 crt.enabled = true
+local big               -- see crt.draw
 crt.power = 0          -- 0 = off, 1 = fully on (animates)
 local SETTINGS = "settings.txt"
 
@@ -131,7 +132,25 @@ end
 function crt.draw(canvas, x, y, scale)
     if not crt.enabled then
         canvas:setFilter("nearest", "nearest")
-        love.graphics.draw(canvas, x, y, 0, scale, scale)
+        local n = math.ceil(scale)
+        if n == scale then
+            love.graphics.draw(canvas, x, y, 0, scale, scale)
+            return
+        end
+        -- At 5.5x some pixels would be 5 wide and others 6. So we go up to 6x
+        -- first, then shrink that a little: only the edges get blended.
+        local w, h = canvas:getDimensions()
+        if not big or big:getWidth() ~= w * n then
+            if big then big:release() end
+            big = love.graphics.newCanvas(w * n, h * n)
+            big:setFilter("linear", "linear")
+        end
+        love.graphics.setCanvas(big)
+        love.graphics.setBlendMode("replace", "premultiplied")
+        love.graphics.draw(canvas, 0, 0, 0, n, n)
+        love.graphics.setBlendMode("alpha")
+        love.graphics.setCanvas()
+        love.graphics.draw(big, x, y, 0, scale / n, scale / n)
         return
     end
     local w, h = canvas:getDimensions()

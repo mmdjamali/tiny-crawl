@@ -3,9 +3,9 @@
 --   love.update -> every frame (logic)
 --   love.draw   -> every frame (drawing)
 --
--- PIXEL-PERFECT TRICK: the whole game is drawn onto a tiny 320x180
--- canvas, then that canvas is scaled up by a whole number (4x on a
--- 1280x720 window). Every pixel stays sharp and the same size.
+-- PIXEL ART TRICK: the whole game is drawn onto a tiny 320x180 canvas, then
+-- that canvas is scaled up to fill the window (4x on a 1280x720 window).
+-- Every pixel stays sharp and the same size.
 
 -- Pixel art must not be blurred when scaled. This must come first.
 love.graphics.setDefaultFilter("nearest", "nearest")
@@ -21,8 +21,8 @@ local scale, offsetX, offsetY = 1, 0, 0
 
 local function updateScale()
     local ww, wh = love.graphics.getDimensions()
-    -- biggest whole-number scale that fits the window
-    scale = math.max(1, math.floor(math.min(ww / game.W, wh / game.H)))
+    -- as big as fits the window (crt.lua keeps the pixels sharp)
+    scale = math.max(1, math.min(ww / game.W, wh / game.H))
     offsetX = math.floor((ww - game.W * scale) / 2)
     offsetY = math.floor((wh - game.H * scale) / 2)
     input.view.scale, input.view.x, input.view.y = scale, offsetX, offsetY
