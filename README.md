@@ -145,6 +145,16 @@ controller makes them leave.
 
 ## 📦 Building
 
+| Command | What it does |
+|---|---|
+| `make run` | Play on this computer |
+| `make web` | Build the web version |
+| `make serve` | Build the web version and serve it on `0.0.0.0:8000`, so phones on your network can play. Change the port with `PORT=9000` |
+| `make android` | Build the Android app |
+| `make mac` | Build the macOS app |
+| `make all` | Build all three |
+| `make clean` | Delete builds, but keep downloaded tools |
+
 ### Android
 
 `python3 tools/build_android.py` makes `build/TinyCrawl.love` (open it with the
@@ -162,6 +172,12 @@ For the APK, download these into `build/cache` first and rename them as shown:
 The APK is signed with a test key. With Pillow installed (`pip install pillow`) it
 gets the game's own icon.
 
+### Web
+
+`python3 tools/build_web.py` makes `build/web`, a page you can put on any website (GitHub Pages,
+Netlify...), and `build/TinyCrawl-web.zip`, the same thing ready for [itch.io](https://itch.io).
+It uses [love.js](https://github.com/Davidobot/love.js). Opening `index.html` straight from your disk doesn't work.
+
 ### macOS
 
 `python3 tools/build_mac.py` creates `build/TinyCrawl-macOS.zip`, a macOS app (unsigned: right-click, then Open the first time).
@@ -175,7 +191,7 @@ Bug reports and pull requests are welcome. For anything larger than a small fix,
 
 | Path | What it is |
 |---|---|
-| `main.lua` | Pixel-perfect scaling (draws at 320x180, scales up by a whole number) |
+| `main.lua` | Draws at 320x180 and scales up to fill the window |
 | `src/game.lua` | Game states, room flow, y-sorting, lighting, iris transition |
 | `src/endless.lua` | Endless mode: the clock, monster waves, chests. Its tuning numbers are at the top |
 | `src/island.lua` | Hex island: hexagon math, biomes, ground that cracks, falls and rises |
@@ -198,7 +214,7 @@ Bug reports and pull requests are welcome. For anything larger than a small fix,
 | `src/crt.lua` | Old-TV shader (scanlines, curvature, glow), F2 toggles |
 | `src/util.lua` | Math helpers, easing, springs |
 | `src/assets.lua` | Sprite sheet, fonts, shaders, sounds (some synthesized in code) |
-| `tools/` | Android and macOS build scripts |
+| `tools/` | Android, web and macOS build scripts, used by the `Makefile` |
 
 ## 📄 License
 
