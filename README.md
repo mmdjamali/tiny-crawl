@@ -46,7 +46,6 @@ love .
 | Dash (dodges damage) | K / C / Left Shift | right click | A / B / LB / LT |
 | Swap sword / bow | Q / Tab | mouse wheel or Q | Y |
 | Pause | Esc / P | Esc / P | Start |
-| Open a chest | F | F | Y (next to it) |
 | See your powers | E / I | E / I | Back |
 | Fullscreen | F11 | F11 | |
 | Old-TV (CRT) effect on/off | F2 | F2 | |
@@ -74,8 +73,8 @@ logs, barrels and beehives drop more.
 One player. Monsters get stronger and more numerous with time, not with your
 power, so a good chest really puts you ahead. A crowd arrives every minute and a boss every 3
 minutes. From 6:00 on, some hits take 2 health, and it keeps growing. You start with a free
-chest, three more are for sale around the map, and bosses drop one. Arrows at the edge of the
-screen point to chests (yellow: you can afford it) and the boss (red). Your longest run is saved.
+chest, three more stand around the map, and bosses drop one. Arrows at the edge of the
+screen point to chests (yellow) and the boss (red). Your longest run is saved.
 
 ### Hex island
 
@@ -98,9 +97,10 @@ stronger with time, like in endless mode. There are no bosses here yet.
 ### Chests and powers
 
 A free chest drops when a clearing is safe, and some clearings have
-another one you can buy with gold. Each one you buy makes the next cost more. Powers are
-common, rare, epic or legendary, and they level up with no limit. Boss chests are never common. Stand next to
-one and press F to open it.
+another one from the start. Chests are free. Powers are
+common, rare, epic or legendary, and they level up with no limit. Boss chests are never common. To open
+a chest, stay in the circle around it for 1 second. If you step out, the ring empties
+5 times slower than it fills, so you can come back and finish.
 
 ### Numbers
 
