@@ -298,8 +298,8 @@ function input.label(action)
     if input.device == "pad" then
         return ({ start = "A", attack = "X", dash = "A", pause = "START", swap = "Y", powers = "BACK" })[action]
     end
-    if (action == "attack" or action == "start") and input.mode == "mouse" then return "CLICK" end
-    if action == "dash" and input.mode == "mouse" then return "RIGHT CLICK" end
+    if (action == "attack" or action == "start") and input.mode == "mouse" then return "Click" end     -- not CLICK: in this font LI looks like U
+    if action == "dash" and input.mode == "mouse" then return "Right Click" end
     if action == "swap" and input.mode == "mouse" then return "WHEEL" end
     return ({ start = "SPACE", attack = "J", dash = "K", pause = "ESC", swap = "Q", powers = "E" })[action]
 end

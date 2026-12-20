@@ -779,7 +779,7 @@ local function drawTitle()
     elseif input.device == "pad" then
         controls = { "move L-STICK  aim R-STICK  attack X/RT", "dash A/LT   swap weapon Y" }
     elseif input.mode == "mouse" then
-        controls = { "move WASD   aim MOUSE   attack CLICK", "dash R-CLICK   swap weapon WHEEL/Q" }
+        controls = { "move WASD   aim MOUSE   attack Click", "dash R-Click   swap weapon WHEEL/Q" }
     else
         controls = { "move WASD   attack J   dash K", "swap weapon Q   (or use the mouse)" }
     end
