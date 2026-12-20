@@ -158,13 +158,6 @@ function Player:update(dt, game)
     end
     self.idleT = self.idleT + dt
 
-    -- OPEN A CHEST. On a gamepad this is the swap button too, so use up
-    -- the swap press, or you'd open the chest AND change weapons.
-    if self.nearChest and ctl.consume("use") then
-        ctl.consume("swap")
-        self.nearChest:tryOpen(game)
-    end
-
     -- SWAP WEAPON ------------------------------------------------------
     if ctl.consume("swap") then
         self.weapon = self.weapon == "sword" and "bow" or "sword"

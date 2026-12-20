@@ -294,7 +294,7 @@ function Island:tick(dt, game)
         if f.t > 0.7 then table.remove(self.fallers, i) end
     end
     for _, c in ipairs(self.newChests) do
-        table.insert(game.chests, items.chest(c.x, c.y, { cost = game.chestCost }))
+        table.insert(game.chests, items.chest(c.x, c.y, { standing = true }))
     end
     self.newChests = {}
     if game.allDead() then return end        -- the world holds its breath

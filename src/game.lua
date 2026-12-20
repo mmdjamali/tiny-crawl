@@ -47,7 +47,6 @@ function game.newRun()
     game.gold = 0
     game.powers = powers.new()
     game.streak = { n = 0, t = 0, best = 0, pop = util.spring(0, 420, 13), heat = 0, blue = 0, flare = 0 }
-    game.chestCost = 12
     game.chestQueue, game.roulette = {}, nil
     game.deathPlayed = false
     game.hud = Hud.new()
@@ -135,16 +134,6 @@ end
 
 function game.dropCoin(x, y) table.insert(game.pickups, items.pickup("coin", x, y)) end
 
--- Each chest you buy makes the next one cost half as much again.
-function game.payChest(chest)
-    game.gold = game.gold - chest.cost
-    chest.cost, chest.paid = nil, true
-    game.chestCost = math.floor(game.chestCost * (game.endless and endless.CHEST_GROW or 1.5))
-    for _, c in ipairs(game.chests) do if c.cost then c.cost = game.chestCost end end
-    game.hud:onGold()
-    assets.play("coins", 0.6)
-end
-
 -- Chests wait in line, so two opening at once can't lose a prize.
 function game.openChest(chest) table.insert(game.chestQueue, { min = chest.min }) end
 
@@ -195,7 +184,7 @@ function game.enterRoom()
     powers.enterRoom(game)
     if not game.endless and game.depth >= 2 and not game.room.boss and love.math.random() < 0.7 then
         game.room:scatter(1, function(cx, cy)
-            table.insert(game.chests, items.chest(cx * 16 + 8, cy * 16 + 13, { cost = game.chestCost }))
+            table.insert(game.chests, items.chest(cx * 16 + 8, cy * 16 + 13, { standing = true }))
         end)
     end
     for i, p in ipairs(game.players) do
@@ -671,6 +660,7 @@ local function drawWorld()
     room:drawTiles()
     fx.drawFloor()
     powers.drawFloor(game.powers)
+    for _, c in ipairs(game.chests) do c:drawFloor() end
     if game.boss and not game.boss.dead then game.boss:drawFloor() end
 
     -- Y-SORT: things lower on screen are drawn later (in front).
@@ -716,7 +706,7 @@ local function drawWorld()
     shots.lights(game.shots, lights)
     powers.lights(game.powers, lights)
     for _, c in ipairs(game.chests) do
-        if c.cost then table.insert(lights, { x = c.x, y = c.y - 6, r = 30, color = { 1, 0.8, 0.3 }, power = 0.5 }) end
+        if c.standing then table.insert(lights, { x = c.x, y = c.y - 6, r = 30, color = { 1, 0.8, 0.3 }, power = 0.5 }) end
     end
     if game.boss and not game.boss.dead then game.boss:lights(lights) end
     drawLighting(lights)
@@ -726,13 +716,7 @@ local function drawWorld()
         love.graphics.push()
         love.graphics.translate(game.OX + math.floor(fx.shakeX + 0.5), game.OY + math.floor(fx.shakeY + 0.5))
         for _, p in ipairs(game.players) do p.hud:drawHealth(p) end
-        for _, p in ipairs(game.players) do
-            if p.nearChest and game.state == "play" then
-                -- a second player on this computer always has a gamepad
-                p.nearChest:drawPrompt(game, p.ctl == input.p2 and "Y" or input.label("use"))
-                break
-            end
-        end
+        for _, c in ipairs(game.chests) do c:drawProgress() end
         fx.drawNumbers()
         love.graphics.pop()
     end

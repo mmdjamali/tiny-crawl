@@ -13,6 +13,9 @@ local items = {}
 local COIN_PULL = 64       -- coins start flying to you
 local POTION_PULL = 44     -- potions too, if you're hurt
 local COLLECT = 10         -- close enough to pick up
+local OPEN_RADIUS = 22     -- the circle around a chest
+local OPEN_TIME = 1        -- seconds you have to stay in it
+local DRAIN = 1 / 5        -- step out and the ring empties this much slower than it fills
 
 ------------------------------------------------------------------------
 -- Pickup: a coin or potion that pops out, bounces, and gets collected.
@@ -113,8 +116,8 @@ end
 ------------------------------------------------------------------------
 -- Chest: holds a random power (see roulette.lua).
 -- The free one falls from the sky when a clearing is safe. One with
--- opts.cost already stands there, and you can buy it. Opening takes a button
--- press (F), see Player:update.
+-- opts.standing is already there, with just a power in it. To open one, stay in
+-- its circle until the ring is full.
 -- opts.min: lowest rarity inside (boss chests are never common).
 ------------------------------------------------------------------------
 local Chest = {}
@@ -131,8 +134,9 @@ function items.chest(x, y, opts)
     self.timer = 0
     self.t = 0
     self.dead = false
-    self.cost, self.min = opts.cost, opts.min
-    if self.cost then self.state, self.z = "closed", 0 end
+    self.hold = 0              -- seconds waited in the circle so far
+    self.standing, self.min = opts.standing, opts.min
+    if self.standing then self.state, self.z = "closed", 0 end
     return self
 end
 
@@ -158,6 +162,8 @@ function Chest:update(dt, game)
                 self.squash.v = self.squash.v + 5
             end
         end
+    elseif self.state == "closed" then
+        self:updateHold(dt, game)
     elseif self.state == "wiggle" then
         -- anticipation: shake before it opens
         self.timer = self.timer + dt
@@ -170,7 +176,7 @@ function Chest:update(dt, game)
             assets.play("coins", 0.6)
             fx.shake(0.15)
             game.openChest(self)
-            if self.paid then return end   -- bought chests: just the power
+            if self.standing then return end   -- just the power
             for _ = 1, 5 do table.insert(game.pickups, items.pickup("coin", self.x, self.y - 4)) end
             table.insert(game.pickups, items.pickup("potion", self.x, self.y - 4))
             for _ = 1, love.math.random(1, 2) do table.insert(game.arrows, arrows.loose(self.x, self.y - 4)) end
@@ -178,9 +184,9 @@ function Chest:update(dt, game)
     end
 end
 
--- The chest this hero could open right now (the closest one in reach), or nil.
+-- The chest whose circle this hero is in (the closest one), or nil.
 function items.chestNear(game, p)
-    local best, bestD = nil, 22
+    local best, bestD = nil, OPEN_RADIUS
     for _, c in ipairs(game.chests) do
         local d = util.dist(c.x, c.y, p.x, p.y)
         if c.state == "closed" and d < bestD then best, bestD = c, d end
@@ -188,37 +194,46 @@ function items.chestNear(game, p)
     return best
 end
 
--- Someone pressed the open button next to it.
-function Chest:tryOpen(game)
-    if self.cost and game.gold < self.cost then
-        fx.text(self.x, self.y - 30, "NEED " .. self.cost .. " GOLD", { 1, 0.5, 0.45 })
-        assets.play("select", 0.3, 0, 0.6)
-        self.squash.v = self.squash.v + 6
+-- Stay in the circle to open it. Step out and the ring slowly empties.
+function Chest:updateHold(dt, game)
+    local near = false
+    for _, p in ipairs(game.players) do near = near or p.nearChest == self end
+    self.near = near
+    if not near then
+        self.hold = math.max(0, self.hold - dt * DRAIN)
         return
     end
-    if self.cost then game.payChest(self) end
+    self.hold = self.hold + dt
+    if self.hold < OPEN_TIME then return end
     self.state, self.timer = "wiggle", 0
     assets.play("chest", 0.7)
 end
 
--- A little key cap over the chest: "[F] OPEN". Drawn after the lighting.
-function Chest:drawPrompt(game, key)
-    local poor = self.cost and game.gold < self.cost
-    local font, text = assets.font, self.cost and "BUY" or "OPEN"
-    local kw, tw = font:getWidth(key) + 5, font:getWidth(text)
-    local x = math.floor(self.x - (kw + 3 + tw) / 2)
-    local y = math.floor(self.y - (self.cost and 42 or 31) + math.sin(self.t * 5) + 0.5)
-    love.graphics.setFont(font)
+-- The circle to stand in, flat on the ground.
+function Chest:drawFloor()
+    if self.state ~= "closed" then return end
+    local x, y = math.floor(self.x + 0.5), math.floor(self.y + 0.5)
+    love.graphics.setColor(1, 0.85, 0.3, 0.1)
+    love.graphics.circle("fill", x, y, OPEN_RADIUS)
+    love.graphics.setLineStyle("rough")
+    love.graphics.setLineWidth(1)
+    love.graphics.setColor(1, 0.85, 0.3, self.near and 0.9 or 0.4)
+    love.graphics.circle("line", x, y, OPEN_RADIUS)
+    love.graphics.setColor(1, 1, 1)
+end
+
+-- The tiny ring on the chest that fills up. Drawn after the lighting.
+function Chest:drawProgress()
+    if self.state ~= "closed" or self.hold <= 0 then return end
+    local x, y = math.floor(self.x + 0.5), math.floor(self.y + 0.5) - 7
+    love.graphics.setLineStyle("rough")
     love.graphics.setColor(0.06, 0.04, 0.08, 0.85)
-    love.graphics.rectangle("fill", x - 2, y - 2, kw + tw + 8, 14)
-    love.graphics.setColor(0.55, 0.52, 0.65)
-    love.graphics.rectangle("fill", x, y, kw, 10)
-    love.graphics.setColor(0.95, 0.94, 1)
-    love.graphics.rectangle("fill", x, y, kw, 8)
-    love.graphics.setColor(0.12, 0.09, 0.16)
-    love.graphics.print(key, x + 3, y - 1)
-    love.graphics.setColor(poor and { 1, 0.45, 0.4 } or { 1, 0.9, 0.5 })
-    love.graphics.print(text, x + kw + 3, y - 1)
+    love.graphics.circle("fill", x, y, 5)
+    love.graphics.setLineWidth(2)
+    love.graphics.setColor(1, 0.9, 0.5)
+    local top = -math.pi / 2
+    love.graphics.arc("line", "open", x, y, 3, top, top + math.min(1, self.hold / OPEN_TIME) * math.pi * 2)
+    love.graphics.setLineWidth(1)
     love.graphics.setColor(1, 1, 1)
 end
 
@@ -239,18 +254,6 @@ function Chest:draw()
     end
     local tile = self.state == "open" and T.chestOpen or T.chest
     assets.draw(tile, x, math.floor(y - self.z + 0.5), r, 1 + s, 1 - s)
-    if self.cost and self.state == "closed" then
-        -- price tag
-        local str = tostring(self.cost)
-        local left = math.floor(x - (assets.font:getWidth(str) + 6) / 2)
-        love.graphics.setFont(assets.font)
-        love.graphics.setColor(0.05, 0.03, 0.08, 0.75)
-        love.graphics.rectangle("fill", left - 2, self.y - 28, assets.font:getWidth(str) + 10, 11)
-        love.graphics.setColor(1, 0.85, 0.3)
-        love.graphics.rectangle("fill", left, math.floor(self.y) - 25, 4, 5)
-        love.graphics.print(str, left + 6, math.floor(self.y) - 27)
-        love.graphics.setColor(1, 1, 1)
-    end
 end
 
 return items

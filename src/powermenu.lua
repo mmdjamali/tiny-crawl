@@ -109,7 +109,7 @@ function menu.draw(game)
     -- how you're doing
     center(("health %d/%d    sword %d    speed %d%%"):format(p.hp, p.maxHp, util.showDamage(1 + 0.5 * game.has("blade")),
         math.floor(100 * powers.speed(game.has("boots")) + 0.5)), 142, assets.font, { 0.6, 0.85, 0.65 })
-    center(("gold %d    next gold chest %d"):format(game.gold, game.chestCost), 152, assets.font, { 1, 0.85, 0.4 })
+    center("gold " .. game.gold, 152, assets.font, { 1, 0.85, 0.4 })
     center(input.device == "touch" and "tap outside to close" or input.label("powers") .. " to close", 166,
         assets.font, { 0.55, 0.5, 0.65 })
     love.graphics.setColor(1, 1, 1)

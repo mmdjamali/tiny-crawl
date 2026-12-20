@@ -17,13 +17,12 @@ local items = require("src.items")
 local endless = {}
 
 endless.W, endless.H = 40, 22        -- map size in tiles (a screen is 20 x 11)
-endless.CHEST_GROW = 1.25            -- each chest you buy makes the next cost this much more
 local MAX_ENEMIES = 70               -- at the same time
 local BOSS_EVERY = 180               -- seconds
 local BOSS_CALM = 45                 -- fewer monsters for this long after a boss lands
 local SWARM_EVERY = 60               -- a crowd from one side, every minute
-local CHESTS = 3                     -- gold chests standing around
-local CHEST_WAIT = 15                -- seconds until a bought one is replaced
+local CHESTS = 3                     -- chests standing around
+local CHEST_WAIT = 15                -- seconds until an opened one is replaced
 
 -- How strong monsters are: the same number as "which forest is this" in the
 -- forest mode (see Enemy.new), so 1 = the first forest.
@@ -134,20 +133,20 @@ local function updateBoss(E, game, bossAlive)
 end
 
 local function updateChests(E, dt, game)
-    local p, forSale = game.player, 0
+    local p, closed = game.player, 0
     for i = #game.chests, 1, -1 do
         local c = game.chests[i]
-        if c.cost then forSale = forSale + 1 end
+        if c.standing and c.state == "closed" then closed = closed + 1 end
         if c.state == "open" and not game.visible(c.x, c.y) then table.remove(game.chests, i) end
     end
-    if forSale >= CHESTS then return end
+    if closed >= CHESTS then return end
     E.chestT = E.chestT - dt
     if E.chestT > 0 then return end
     local x, y = game.room:randomFloor(p.x, p.y, 110)
     for _, c in ipairs(game.chests) do
         if util.dist(c.x, c.y, x, y) < 100 then return end      -- too close to another: try again next frame
     end
-    table.insert(game.chests, items.chest(x, y, { cost = game.chestCost }))
+    table.insert(game.chests, items.chest(x, y, { standing = true }))
     E.chestT = E.t < 1 and 0 or CHEST_WAIT      -- the first ones are there right away
 end
 
@@ -227,11 +226,7 @@ end
 
 function endless.drawPointers(game)
     for _, c in ipairs(game.chests) do
-        -- the island has chests everywhere, so there only the ones you can open
-        if c.state == "closed" and (not game.room.island or not c.cost or game.gold >= c.cost) then
-            local can = not c.cost or game.gold >= c.cost
-            pointer(game, c.x, c.y, can and { 1, 0.85, 0.3 } or { 0.5, 0.45, 0.4 })
-        end
+        if c.state == "closed" then pointer(game, c.x, c.y, { 1, 0.85, 0.3 }) end
     end
     local safe = game.room.escape                  -- green: ground that will hold
     if safe then pointer(game, safe.x, safe.y, { 0.4, 1, 0.5 }) end
